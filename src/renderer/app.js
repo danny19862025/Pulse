@@ -2776,24 +2776,8 @@ function applyVolume() {
   }
 }
 
-function dismissLaunchSplash() {
-  const splash = document.getElementById('launch-splash');
-  if (!splash || splash.dataset.dismissed) return;
-  splash.dataset.dismissed = '1';
-  splash.classList.add('splash-out');
-  setTimeout(() => {
-    splash.remove();
-  }, 380);
-}
-
 /* ==================== Init ==================== */
 async function init() {
-  const splashEl = document.getElementById('launch-splash');
-  if (splashEl) {
-    splashEl.addEventListener('click', dismissLaunchSplash);
-    setTimeout(dismissLaunchSplash, 1300);
-  }
-
   buildEQSliders();
   renderEQPresets();
   bindEvents();

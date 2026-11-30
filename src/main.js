@@ -47,6 +47,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const PREFERRED_PORT = 43821;
 let mainWindow = null;
+let splashWindow = null;
 let authWindow = null;
 let spotifyAuthWindow = null;
 let pendingSpotifyAuth = null;
@@ -289,6 +290,35 @@ async function createWindow() {
   const svgIcon = path.join(__dirname, '..', 'assets', 'pulse.svg');
   const appIcon = fs.existsSync(pngIcon) ? pngIcon : fs.existsSync(svgIcon) ? svgIcon : undefined;
 
+  // Frameless, transparent floating logo + dancing "Pulse" splash window
+  splashWindow = new BrowserWindow({
+    width: 320,
+    height: 250,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    icon: appIcon,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  splashWindow.once('ready-to-show', () => {
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.show();
+    }
+  });
+
+  splashWindow.loadURL(`${origin}/splash.html`);
+
   mainWindow = new BrowserWindow({
     width: 1180,
     height: 760,
@@ -307,8 +337,28 @@ async function createWindow() {
     },
   });
 
+  let mainReady = false;
+  let splashElapsed = false;
+  const revealMainWindow = () => {
+    if (!mainReady || !splashElapsed) return;
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.close();
+      splashWindow = null;
+    }
+  };
+
+  setTimeout(() => {
+    splashElapsed = true;
+    revealMainWindow();
+  }, 1450);
+
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
+    mainReady = true;
+    revealMainWindow();
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
