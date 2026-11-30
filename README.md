@@ -11,7 +11,7 @@ A fast, standalone Electron desktop music player for **YouTube Music**, **Spotif
 - **Live 10-Band Audio Equalizer (EQ)**: Real-time Web Audio API DSP chain (`32 Hz` – `16 kHz` biquad filters + preamp + dynamics limiter), live SVG frequency curve, and 11 built-in presets (*Bass Boost, Pop, Rock, Electronic, Hip-Hop, Jazz, Acoustic, Vocal Boost, Treble Boost, Late Night, Flat*).
 - **Album Art & Video Modes**: Switch seamlessly between high-res Album Art and live YouTube Video without interrupting playback.
 - **Automatic Embed Fallback**: If an uploader restricts embedding on a track, Pulse automatically locates an embeddable audio version.
-- **Animated Pulse Logo & Dancing Text**: Orbiting dashed ring, pulsing halo, wave bars, and rhythmic dancing `"Pulse"` lettering while music is playing (with reduced-motion support).
+- **Animated Pulse Logo & Dancing Text**: Pulsing glow halo, animated equalizer wave bars, and rhythmic dancing `"Pulse"` lettering while music is playing (with reduced-motion support).
 - **Library Persistence**: Local Liked Songs, Recently Played history, EQ settings, volume, and preferences are saved automatically.
 - **Keyboard & Media Key Support**:
   - `/` or `Ctrl+K` — Focus search bar

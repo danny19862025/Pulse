@@ -106,16 +106,6 @@ body {
   overflow: visible;
 }
 
-.pulse-logo-animated .logo-orbit-ring {
-  transform-box: view-box;
-  transform-origin: center;
-  animation: orbitSpin 9s linear infinite;
-}
-
-.pulse-logo-animated.is-playing .logo-orbit-ring {
-  animation-duration: 5.5s;
-}
-
 .pulse-logo-animated .wave-bar {
   transform-box: fill-box;
   transform-origin: center bottom;

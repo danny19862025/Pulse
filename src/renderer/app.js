@@ -1803,6 +1803,13 @@ function renderSavedAppleImports() {
 async function handleAppleImport(input) {
   const val = (input || '').trim();
   if (!val) return;
+  // If user typed a song/artist query instead of a URL, run an Apple Music catalog search
+  if (!/music\.apple\.com\/|itunes\.apple\.com\//i.test(val)) {
+    els.appleImportInput.value = '';
+    state.searchMode = 'apple';
+    performSearch(val);
+    return;
+  }
   els.appleSection.classList.add('hidden');
   els.trackList.innerHTML = '';
   els.viewTitle.textContent = 'Importing from Apple Music...';
@@ -1962,6 +1969,13 @@ function renderSavedScImports() {
 async function handleScImport(input) {
   const val = (input || '').trim();
   if (!val) return;
+  // If user typed a song/artist query instead of a URL, run a SoundCloud search
+  if (!/(?:www\.|m\.|on\.)?soundcloud\.com\//i.test(val)) {
+    els.scImportInput.value = '';
+    state.searchMode = 'soundcloud';
+    performSearch(val);
+    return;
+  }
   els.scSection.classList.add('hidden');
   els.trackList.innerHTML = '';
   els.viewTitle.textContent = 'Importing from SoundCloud...';

@@ -95,25 +95,37 @@ async function searchAppleMusic(query) {
 }
 
 async function getAppleMusicCharts() {
-  const url = 'https://rss.applemarketingtools.com/api/v2/us/music/most-played/25/songs.json';
-  const res = await fetch(url, { headers: { 'User-Agent': CHROME_UA } });
-  if (!res.ok) {
-    throw new Error(`Could not load Apple Music charts (${res.status})`);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
+  try {
+    const url = 'https://rss.applemarketingtools.com/api/v2/us/music/most-played/25/songs.json';
+    const res = await fetch(url, { headers: { 'User-Agent': CHROME_UA }, signal: controller.signal });
+    if (res.ok) {
+      const data = await res.json();
+      const items = data?.feed?.results || [];
+      if (items.length > 0) {
+        return items.map((item) => ({
+          appleId: String(item.id || ''),
+          appleUrl: item.url || 'https://music.apple.com/',
+          videoId: null,
+          title: item.name || 'Untitled',
+          artist: item.artistName || 'Apple Music',
+          album: item.genres?.[0]?.name || 'Top Charts',
+          duration: '0:00',
+          durationSeconds: 0,
+          thumbnail: upgradeAppleArt(item.artworkUrl100 || ''),
+          source: 'apple',
+        }));
+      }
+    }
+  } catch (err) {
+    console.warn('Apple Music RSS charts timed out, falling back to iTunes catalog:', err.message);
+  } finally {
+    clearTimeout(timeout);
   }
-  const data = await res.json();
-  const items = data?.feed?.results || [];
-  return items.map((item) => ({
-    appleId: String(item.id || ''),
-    appleUrl: item.url || 'https://music.apple.com/',
-    videoId: null,
-    title: item.name || 'Untitled',
-    artist: item.artistName || 'Apple Music',
-    album: item.genres?.[0]?.name || 'Top Charts',
-    duration: '0:00',
-    durationSeconds: 0,
-    thumbnail: upgradeAppleArt(item.artworkUrl100 || ''),
-    source: 'apple',
-  }));
+
+  // Reliable fallback if Apple RSS returns 504
+  return searchAppleMusic('top hits 2026');
 }
 
 async function importAppleMusicUrl(input) {
