@@ -1,0 +1,25 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('ytMusicAPI', {
+  search: (query, mode = 'songs') => ipcRenderer.invoke('yt:search', query, mode),
+  getRelated: (videoId, fallbackQuery = '') =>
+    ipcRenderer.invoke('yt:related', videoId, fallbackQuery),
+  findAlternative: (title, artist, excludeIds = []) =>
+    ipcRenderer.invoke('yt:alternative', title, artist, excludeIds),
+  getAccountStatus: () => ipcRenderer.invoke('auth:status'),
+  signIn: () => ipcRenderer.invoke('auth:signIn'),
+  signOut: () => ipcRenderer.invoke('auth:signOut'),
+  getUserPlaylists: () => ipcRenderer.invoke('yt:playlists'),
+  getPlaylistTracks: (browseId) => ipcRenderer.invoke('yt:playlistTracks', browseId),
+  applyEQ: (eqConfig) => ipcRenderer.invoke('eq:apply', eqConfig),
+  getAppInfo: () => ipcRenderer.invoke('app:info'),
+  openSettingsFolder: () => ipcRenderer.invoke('shell:openSettingsFolder'),
+  loadState: () => ipcRenderer.invoke('store:load'),
+  saveState: (state) => ipcRenderer.invoke('store:save', state),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  onMediaCommand: (callback) => {
+    const handler = (_event, command) => callback(command);
+    ipcRenderer.on('media:command', handler);
+    return () => ipcRenderer.removeListener('media:command', handler);
+  },
+});

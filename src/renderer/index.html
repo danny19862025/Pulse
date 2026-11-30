@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="origin" />
+    <title>Pulse — YouTube Music Player</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="ambient-bg" class="ambient-bg"></div>
+
+    <div class="app-shell">
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <div class="brand" id="brand-header" title="Pulse — YouTube Music Player">
+          <div class="brand-logo pulse-logo-animated" id="sidebar-logo" aria-hidden="true">
+            <div class="logo-halo"></div>
+            <svg class="logo-orbit-svg" viewBox="0 0 120 120" width="42" height="42" fill="none">
+              <defs>
+                <linearGradient id="pulseTileGrad" x1="20" y1="20" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ff2d55" />
+                  <stop offset="55%" stop-color="#ff4d6d" />
+                  <stop offset="100%" stop-color="#a855f7" />
+                </linearGradient>
+              </defs>
+              <g class="logo-orbit-ring">
+                <circle cx="60" cy="60" r="52" stroke="rgba(255,255,255,0.28)" stroke-width="2" stroke-dasharray="4 6" />
+                <circle class="logo-orbit-dot" cx="60" cy="8" r="5" fill="#ff6b86" />
+              </g>
+              <rect x="28" y="28" width="64" height="64" rx="18" fill="url(#pulseTileGrad)" />
+              <rect x="28" y="28" width="64" height="30" rx="18" fill="#ffffff" fill-opacity="0.16" />
+              <g class="logo-wave-bars" fill="#ffffff">
+                <rect class="wave-bar b1" x="45" y="54" width="5.5" height="16" rx="2.75" />
+                <rect class="wave-bar b2" x="57.25" y="45" width="5.5" height="30" rx="2.75" />
+                <rect class="wave-bar b3" x="69.5" y="51" width="5.5" height="20" rx="2.75" />
+              </g>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">Pulse</span>
+            <span class="brand-sub">YouTube Music</span>
+          </div>
+        </div>
+
+        <nav class="nav-list" aria-label="Primary">
+          <button class="nav-item active" data-view="discover" id="nav-discover">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7" />
+              <line x1="16.65" y1="16.65" x2="21" y2="21" />
+            </svg>
+            <span>Search &amp; Discover</span>
+          </button>
+
+          <button class="nav-item" data-view="liked" id="nav-liked">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 21s-7-4.35-9.33-8.28C.95 9.84 2.4 6 6.2 6c2.04 0 3.45 1.12 4.3 2.34C11.35 7.12 12.76 6 14.8 6c3.8 0 5.25 3.84 3.53 6.72C19 16.65 12 21 12 21z" />
+            </svg>
+            <span>Liked Songs</span>
+            <span class="nav-badge" id="liked-count">0</span>
+          </button>
+
+          <button class="nav-item" data-view="history" id="nav-history">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <polyline points="12 7 12 12 15.5 14" />
+            </svg>
+            <span>Recently Played</span>
+          </button>
+
+          <button class="nav-item" data-view="playlists" id="nav-playlists">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="4" y1="6" x2="20" y2="6" />
+              <line x1="4" y1="12" x2="14" y2="12" />
+              <line x1="4" y1="18" x2="14" y2="18" />
+              <polygon points="17,11 22,14.5 17,18" fill="currentColor" stroke="none" />
+            </svg>
+            <span>YT Playlists</span>
+          </button>
+
+          <button class="nav-item" data-view="settings" id="nav-settings">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="4" y1="21" x2="4" y2="14" />
+              <line x1="4" y1="10" x2="4" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="12" />
+              <line x1="12" y1="8" x2="12" y2="3" />
+              <line x1="20" y1="21" x2="20" y2="16" />
+              <line x1="20" y1="12" x2="20" y2="3" />
+              <line x1="1" y1="14" x2="7" y2="14" />
+              <line x1="9" y1="8" x2="15" y2="8" />
+              <line x1="17" y1="16" x2="23" y2="16" />
+            </svg>
+            <span>Settings &amp; EQ</span>
+            <span class="nav-badge hidden" id="eq-nav-badge">ON</span>
+          </button>
+
+          <button class="nav-item" data-view="about" id="nav-about">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <line x1="12" y1="16" x2="12" y2="12" />
+              <circle cx="12" cy="8" r="0.8" fill="currentColor" />
+            </svg>
+            <span>About</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-section">
+          <div class="sidebar-label">Quick Moods</div>
+          <div class="mood-list" id="mood-list">
+            <button class="mood-pill" data-query="lofi hip hop beats chill">Lo-Fi Chill</button>
+            <button class="mood-pill" data-query="top hits 2026 official audio">Top Hits</button>
+            <button class="mood-pill" data-query="synthwave retrowave mix">Synthwave</button>
+            <button class="mood-pill" data-query="acoustic indie chill songs">Indie Acoustic</button>
+            <button class="mood-pill" data-query="deep focus instrumental piano">Deep Focus</button>
+            <button class="mood-pill" data-query="classic rock greatest hits">Classic Rock</button>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="account-card" id="account-card">
+            <div class="account-guest" id="account-guest">
+              <div class="account-guest-text">
+                <span class="account-guest-title">Guest Mode</span>
+                <span class="account-guest-sub">Optional · Sync library</span>
+              </div>
+              <button class="account-signin-btn" id="sidebar-signin-btn">Sign in</button>
+            </div>
+            <div class="account-user hidden" id="account-user">
+              <img id="account-avatar" class="account-avatar" alt="" />
+              <div class="account-user-info">
+                <div class="account-user-name" id="account-name">Account</div>
+                <div class="account-user-handle" id="account-handle"></div>
+              </div>
+              <button class="icon-btn" id="signout-btn" title="Sign out" aria-label="Sign out">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="shortcut-hint">
+            <kbd>/</kbd> Search &nbsp;·&nbsp; <kbd>Space</kbd> Play/Pause
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <div class="main-column">
+        <!-- Search Header -->
+        <header class="topbar">
+          <form class="search-form" id="search-form">
+            <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7" />
+              <line x1="16.65" y1="16.65" x2="21" y2="21" />
+            </svg>
+            <input
+              type="text"
+              id="search-input"
+              class="search-input"
+              placeholder="Search songs, artists, albums, or paste a YouTube link..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="button" id="search-clear" class="search-clear hidden" title="Clear search" aria-label="Clear search">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+            <button type="submit" class="search-submit">Search</button>
+          </form>
+
+          <div class="mode-toggle" role="tablist" aria-label="Search filter">
+            <button class="mode-btn active" data-mode="songs" id="mode-songs">Songs</button>
+            <button class="mode-btn" data-mode="videos" id="mode-videos">Videos</button>
+          </div>
+
+          <button class="topbar-auth-btn" id="topbar-signin-btn" title="Optional: Sign in to YouTube Music">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+            <span>Sign in</span>
+          </button>
+        </header>
+
+        <!-- Center Content -->
+        <main class="content-area" id="content-area">
+          <!-- View Header -->
+          <div class="view-header" id="view-header">
+            <div>
+              <h1 class="view-title" id="view-title">Search YouTube Music</h1>
+              <p class="view-subtitle" id="view-subtitle">Type any song, artist, or paste a YouTube URL to play immediately.</p>
+            </div>
+            <div class="view-actions" id="view-actions"></div>
+          </div>
+
+          <!-- Status / Loading / Empty State -->
+          <div id="state-banner" class="state-banner hidden"></div>
+
+          <!-- Hero Quick-Start Grid (visible on empty Discover) -->
+          <section id="welcome-section" class="welcome-section">
+            <div class="genre-grid">
+              <button class="genre-card" data-query="today top hits music" style="--c1:#ff2d55;--c2:#7b1fa2;">
+                <span class="genre-tag">Popular</span>
+                <span class="genre-name">Today's Top Hits</span>
+              </button>
+              <button class="genre-card" data-query="lofi beats study relax" style="--c1:#2563eb;--c2:#0f766e;">
+                <span class="genre-tag">Focus</span>
+                <span class="genre-name">Lo-Fi &amp; Study Beats</span>
+              </button>
+              <button class="genre-card" data-query="electronic dance chill house music" style="--c1:#ea580c;--c2:#be123c;">
+                <span class="genre-tag">Energy</span>
+                <span class="genre-name">Electronic &amp; Chill</span>
+              </button>
+              <button class="genre-card" data-query="jazz coffee shop instrumental" style="--c1:#059669;--c2:#0d9488;">
+                <span class="genre-tag">Smooth</span>
+                <span class="genre-name">Late Night Jazz</span>
+              </button>
+            </div>
+            <div id="recent-shelf" class="recent-shelf hidden">
+              <h2 class="shelf-title">Jump Back In</h2>
+              <div class="card-grid" id="recent-cards"></div>
+            </div>
+          </section>
+
+          <!-- Playlists Grid (visible on YT Playlists view) -->
+          <section id="playlist-grid" class="playlist-grid hidden" aria-label="YouTube Music playlists"></section>
+
+          <!-- Settings & Equalizer Section -->
+          <section id="settings-section" class="settings-section hidden" aria-label="Settings and Equalizer">
+            <div class="settings-tabs" role="tablist">
+              <button class="settings-tab active" data-tab="eq" id="tab-eq">Equalizer</button>
+              <button class="settings-tab" data-tab="general" id="tab-general">General</button>
+              <button class="settings-tab" data-tab="about" id="tab-about">About</button>
+            </div>
+
+            <!-- EQ Panel -->
+            <div id="settings-panel-eq" class="settings-panel">
+              <div class="settings-card">
+                <div class="eq-topbar">
+                  <div class="eq-title-group">
+                    <label class="switch">
+                      <input type="checkbox" id="eq-enable-toggle" />
+                      <span class="switch-slider"></span>
+                    </label>
+                    <div>
+                      <div class="eq-heading">10-Band Audio Equalizer</div>
+                      <div class="eq-sub" id="eq-status-text">Bypassed · Enable to shape live YouTube Music audio</div>
+                    </div>
+                  </div>
+                  <button class="secondary-btn" id="eq-reset-btn">Reset Flat</button>
+                </div>
+
+                <!-- Presets -->
+                <div class="eq-presets" id="eq-presets"></div>
+
+                <!-- Live SVG Frequency Curve -->
+                <div class="eq-curve-box">
+                  <svg id="eq-curve-svg" viewBox="0 0 600 110" preserveAspectRatio="none">
+                    <defs>
+                      <linearGradient id="eqAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#ff2d55" stop-opacity="0.38" />
+                        <stop offset="100%" stop-color="#ff2d55" stop-opacity="0.02" />
+                      </linearGradient>
+                    </defs>
+                    <line x1="0" y1="55" x2="600" y2="55" stroke="rgba(255,255,255,0.12)" stroke-dasharray="4 4" />
+                    <line x1="0" y1="27.5" x2="600" y2="27.5" stroke="rgba(255,255,255,0.05)" />
+                    <line x1="0" y1="82.5" x2="600" y2="82.5" stroke="rgba(255,255,255,0.05)" />
+                    <path id="eq-curve-area" fill="url(#eqAreaGrad)" d="" />
+                    <path id="eq-curve-line" fill="none" stroke="#ff2d55" stroke-width="2.5" stroke-linecap="round" d="" />
+                  </svg>
+                  <div class="eq-curve-labels">
+                    <span>+12 dB</span>
+                    <span>0 dB</span>
+                    <span>-12 dB</span>
+                  </div>
+                </div>
+
+                <!-- Preamp + 10 Frequency Sliders -->
+                <div class="eq-sliders-grid" id="eq-sliders-grid"></div>
+              </div>
+            </div>
+
+            <!-- General Panel -->
+            <div id="settings-panel-general" class="settings-panel hidden">
+              <div class="settings-card settings-list">
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <div class="setting-name">Autoplay Radio</div>
+                    <div class="setting-desc">Automatically queue related YouTube Music tracks when playback reaches the end.</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="setting-autoplay" checked />
+                    <span class="switch-slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <div class="setting-name">Animated Pulse Logo</div>
+                    <div class="setting-desc">Animate the orbital ring and wave bars on the sidebar and About logo.</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="setting-animate-logo" checked />
+                    <span class="switch-slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <div class="setting-name">Default Search Filter</div>
+                    <div class="setting-desc">Choose whether searches prioritize official YouTube Music Songs or Videos.</div>
+                  </div>
+                  <div class="mode-toggle">
+                    <button class="mode-btn active" id="setting-mode-songs" data-default-mode="songs">Songs</button>
+                    <button class="mode-btn" id="setting-mode-videos" data-default-mode="videos">Videos</button>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <div class="setting-name">Default Stage Mode</div>
+                    <div class="setting-desc">Display high-res Album Art or live YouTube Video in the Now Playing stage.</div>
+                  </div>
+                  <div class="mode-toggle">
+                    <button class="mode-btn active" id="setting-stage-art" data-default-stage="art">Album Art</button>
+                    <button class="mode-btn" id="setting-stage-video" data-default-stage="video">Video</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <div class="settings-card-title">Keyboard &amp; Media Shortcuts</div>
+                <div class="shortcuts-grid">
+                  <div class="shortcut-item"><span>Focus Search</span><kbd>/</kbd> or <kbd>Ctrl+K</kbd></div>
+                  <div class="shortcut-item"><span>Play / Pause</span><kbd>Space</kbd> or <kbd>K</kbd></div>
+                  <div class="shortcut-item"><span>Seek ±5 seconds</span><kbd>←</kbd> / <kbd>→</kbd></div>
+                  <div class="shortcut-item"><span>Next / Previous Track</span><kbd>Shift+N</kbd> / <kbd>Shift+P</kbd></div>
+                  <div class="shortcut-item"><span>Mute / Unmute</span><kbd>M</kbd></div>
+                  <div class="shortcut-item"><span>Hardware Keys</span><span>Play · Next · Prev</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- About Panel -->
+            <div id="settings-panel-about" class="settings-panel hidden">
+              <div class="about-hero-card">
+                <div class="about-logo-wrap pulse-logo-animated" id="about-logo" aria-hidden="true">
+                  <div class="about-logo-halo"></div>
+                  <svg class="logo-orbit-svg" viewBox="0 0 140 140" width="108" height="108" fill="none">
+                    <defs>
+                      <linearGradient id="aboutTileGrad" x1="24" y1="24" x2="116" y2="116" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#ff2d55" />
+                        <stop offset="52%" stop-color="#ff4d6d" />
+                        <stop offset="100%" stop-color="#a855f7" />
+                      </linearGradient>
+                    </defs>
+                    <g class="logo-orbit-ring">
+                      <circle cx="70" cy="70" r="60" stroke="rgba(255,255,255,0.26)" stroke-width="1.8" stroke-dasharray="3.5 6" />
+                      <circle class="logo-orbit-dot" cx="70" cy="10" r="5.5" fill="#ff6b86" />
+                    </g>
+                    <rect x="36" y="36" width="68" height="68" rx="20" fill="url(#aboutTileGrad)" />
+                    <rect x="36" y="36" width="68" height="32" rx="20" fill="#ffffff" fill-opacity="0.18" />
+                    <g class="logo-wave-bars" fill="#ffffff">
+                      <rect class="wave-bar b1" x="53" y="64" width="6.5" height="18" rx="3.25" />
+                      <rect class="wave-bar b2" x="66.75" y="53" width="6.5" height="34" rx="3.25" />
+                      <rect class="wave-bar b3" x="80.5" y="60" width="6.5" height="23" rx="3.25" />
+                    </g>
+                  </svg>
+                </div>
+
+                <div class="about-hero-text">
+                  <h2 class="about-app-name">Pulse</h2>
+                  <div class="about-version" id="about-version-line">Version 1.0.0 · Electron · YouTube Music</div>
+                  <p class="about-tagline">A fast, modern YouTube Music desktop player with instant search, optional account sync, and a live 10-band equalizer.</p>
+                  <div class="about-author">Created by Danny Rudd</div>
+                </div>
+              </div>
+
+              <div class="about-group">
+                <div class="about-group-label">Project</div>
+                <div class="about-actions-row">
+                  <button class="about-link-btn" id="about-github-btn">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                      <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.95c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z" />
+                    </svg>
+                    <span>danny19862025 · GitHub</span>
+                  </button>
+
+                  <button class="about-coffee-btn" id="about-coffee-btn">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M18 8h1a4 4 0 0 1 0 8h-1" />
+                      <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z" />
+                      <line x1="6" y1="1" x2="6" y2="4" />
+                      <line x1="10" y1="1" x2="10" y2="4" />
+                      <line x1="14" y1="1" x2="14" y2="4" />
+                    </svg>
+                    <span>Buy me a coffee</span>
+                  </button>
+
+                  <button class="about-link-btn" id="about-folder-btn">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                    </svg>
+                    <span>Open settings folder</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="about-group">
+                <div class="about-group-label">Credits &amp; Technology</div>
+                <div class="about-credits-list">
+                  <div>Electron — Cross-platform desktop shell (MIT)</div>
+                  <div>YouTube IFrame Player API — Official YouTube playback engine</div>
+                  <div>Web Audio API — Real-time 10-band biquad DSP equalizer &amp; limiter</div>
+                  <div>yt-search — Fallback YouTube search provider (MIT)</div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Track List -->
+          <section id="track-list" class="track-list" aria-label="Track results"></section>
+        </main>
+      </div>
+
+      <!-- Right Panel: Now Playing Stage & Queue -->
+      <aside class="right-panel" id="right-panel">
+        <div class="stage-section">
+          <div class="stage-header">
+            <span class="stage-label">Now Playing</span>
+            <div class="stage-controls">
+              <button class="pill-btn active" id="stage-art-btn">Art</button>
+              <button class="pill-btn" id="stage-video-btn">Video</button>
+            </div>
+          </div>
+
+          <div class="player-stage" id="player-stage">
+            <!-- YouTube IFrame stays mounted at full size underneath the art cover so toggling never interrupts audio -->
+            <div class="yt-host" id="yt-host">
+              <div id="yt-player"></div>
+            </div>
+            <div class="art-cover" id="art-cover">
+              <img id="stage-art" class="stage-art hidden" alt="Album artwork" />
+              <div class="stage-placeholder" id="stage-placeholder">
+                <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M9 18V5l12-2v13" />
+                  <circle cx="6" cy="18" r="3" />
+                  <circle cx="18" cy="16" r="3" />
+                </svg>
+                <span>Pick a song to start listening</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="stage-meta">
+            <div class="stage-track-title" id="stage-title">Nothing playing</div>
+            <div class="stage-track-artist" id="stage-artist">Search for any song on YouTube Music</div>
+          </div>
+        </div>
+
+        <div class="queue-section">
+          <div class="queue-header">
+            <span class="stage-label">Up Next</span>
+            <div class="queue-tools">
+              <label class="autoplay-toggle" title="Automatically queue related tracks">
+                <input type="checkbox" id="autoplay-checkbox" checked />
+                <span>Autoplay</span>
+              </label>
+              <button class="text-btn" id="clear-queue-btn" title="Clear upcoming queue">Clear</button>
+            </div>
+          </div>
+          <div class="queue-list" id="queue-list">
+            <div class="queue-empty">Queue is empty. Play a song to start a radio mix.</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Bottom Player Bar -->
+    <footer class="player-bar">
+      <!-- Interactive Seek Bar across top edge -->
+      <div class="progress-wrapper" id="progress-wrapper" role="slider" aria-label="Seek timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="progress-track">
+          <div class="progress-buffered" id="progress-buffered"></div>
+          <div class="progress-fill" id="progress-fill"></div>
+          <div class="progress-thumb" id="progress-thumb"></div>
+        </div>
+        <div class="progress-tooltip hidden" id="progress-tooltip">0:00</div>
+      </div>
+
+      <div class="player-bar-inner">
+        <!-- Track Info -->
+        <div class="bar-left">
+          <div class="mini-thumb-wrap">
+            <img id="bar-thumb" class="mini-thumb hidden" alt="" />
+            <div id="bar-thumb-placeholder" class="mini-thumb-placeholder">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M9 18V5l12-2v13" />
+                <circle cx="6" cy="18" r="3" />
+                <circle cx="18" cy="16" r="3" />
+              </svg>
+            </div>
+          </div>
+          <div class="bar-track-info">
+            <div class="bar-title" id="bar-title">No track selected</div>
+            <div class="bar-artist" id="bar-artist">Ready to play</div>
+          </div>
+          <button class="icon-btn" id="bar-like-btn" title="Like song" aria-label="Like song" disabled>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 21s-7-4.35-9.33-8.28C.95 9.84 2.4 6 6.2 6c2.04 0 3.45 1.12 4.3 2.34C11.35 7.12 12.76 6 14.8 6c3.8 0 5.25 3.84 3.53 6.72C19 16.65 12 21 12 21z" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Transport Controls -->
+        <div class="bar-center">
+          <div class="transport-row">
+            <button class="icon-btn" id="shuffle-btn" title="Shuffle" aria-label="Shuffle">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="16 3 21 3 21 8" />
+                <line x1="4" y1="20" x2="21" y2="3" />
+                <polyline points="21 16 21 21 16 21" />
+                <line x1="15" y1="15" x2="21" y2="21" />
+                <line x1="4" y1="4" x2="9" y2="9" />
+              </svg>
+            </button>
+
+            <button class="icon-btn" id="prev-btn" title="Previous (Shift+P)" aria-label="Previous">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+              </svg>
+            </button>
+
+            <button class="play-main-btn" id="play-pause-btn" title="Play / Pause (Space)" aria-label="Play or Pause">
+              <svg id="icon-play" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                <polygon points="7,4 20,12 7,20" />
+              </svg>
+              <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                <rect x="6" y="4" width="4" height="16" rx="1" />
+                <rect x="14" y="4" width="4" height="16" rx="1" />
+              </svg>
+              <span id="icon-spinner" class="btn-spinner hidden"></span>
+            </button>
+
+            <button class="icon-btn" id="next-btn" title="Next (Shift+N)" aria-label="Next">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+              </svg>
+            </button>
+
+            <button class="icon-btn" id="repeat-btn" title="Repeat: Off" aria-label="Repeat">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="17 1 21 5 17 9" />
+                <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                <polyline points="7 23 3 19 7 15" />
+                <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+              </svg>
+              <span class="repeat-one-dot hidden" id="repeat-one-dot">1</span>
+            </button>
+          </div>
+          <div class="time-readout">
+            <span id="time-current">0:00</span>
+            <span class="time-sep">/</span>
+            <span id="time-duration">0:00</span>
+          </div>
+        </div>
+
+        <!-- Volume & Panel Toggles -->
+        <div class="bar-right">
+          <button class="icon-btn" id="bar-eq-btn" title="Equalizer (EQ)" aria-label="Equalizer">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="4" y1="21" x2="4" y2="14" />
+              <line x1="4" y1="10" x2="4" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="12" />
+              <line x1="12" y1="8" x2="12" y2="3" />
+              <line x1="20" y1="21" x2="20" y2="16" />
+              <line x1="20" y1="12" x2="20" y2="3" />
+              <line x1="1" y1="14" x2="7" y2="14" />
+              <line x1="9" y1="8" x2="15" y2="8" />
+              <line x1="17" y1="16" x2="23" y2="16" />
+            </svg>
+          </button>
+
+          <button class="icon-btn" id="open-yt-btn" title="Open on YouTube Music" aria-label="Open on YouTube Music" disabled>
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+              <polyline points="15 3 21 3 21 9" />
+              <line x1="10" y1="14" x2="21" y2="3" />
+            </svg>
+          </button>
+
+          <button class="icon-btn active" id="toggle-panel-btn" title="Toggle Now Playing & Queue" aria-label="Toggle right panel">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="15" y2="12" />
+              <line x1="3" y1="18" x2="12" y2="18" />
+              <polygon points="17,13 22,16 17,19" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+
+          <div class="volume-control">
+            <button class="icon-btn" id="mute-btn" title="Mute (M)" aria-label="Mute">
+              <svg id="vol-icon-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+              <svg id="vol-icon-off" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="23" y1="9" x2="17" y2="15" />
+                <line x1="17" y1="9" x2="23" y2="15" />
+              </svg>
+            </button>
+            <input type="range" id="volume-slider" class="volume-slider" min="0" max="100" value="85" aria-label="Volume" />
+          </div>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
