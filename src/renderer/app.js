@@ -912,21 +912,88 @@ function renderAccountUI() {
   updateHomeStatusPills();
 }
 
-async function handleSignIn(creds = null) {
-  if (!creds || !creds.clientId) {
-    // Open the YT Playlists view where the System Browser Google Sign-In card & Guest Playlist Importer live
-    state.activePlaylist = null;
-    if (state.platform !== 'ytmusic') {
-      selectPlatform('ytmusic', 'playlists');
-    } else {
-      switchView('playlists');
+function openSignInPage() {
+  state.activePlaylist = null;
+  if (state.platform !== 'ytmusic') {
+    selectPlatform('ytmusic', 'playlists');
+  } else {
+    switchView('playlists');
+  }
+}
+
+async function handleConnectChannel(handleInput, statusEl, submitBtn) {
+  const handle = (handleInput || '').trim();
+  if (!handle) {
+    if (statusEl) {
+      statusEl.textContent = 'Enter your YouTube @handle (for example: @yourname) or channel URL.';
+      statusEl.classList.remove('hidden');
     }
+    showToast('Enter a YouTube @handle first');
     return;
+  }
+  if (statusEl) statusEl.classList.add('hidden');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Connecting...';
+  }
+  try {
+    const res = await window.ytMusicAPI.connectChannel(handle);
+    state.account = res;
+    state.userPlaylists = res.playlists || [];
+    state.activePlaylist = null;
+    renderAccountUI();
+    showToast(`Connected ${res.name || handle}`);
+    loadUserPlaylistsView(false);
+  } catch (err) {
+    const msg = err.message || 'Could not connect YouTube channel';
+    if (statusEl) {
+      statusEl.textContent = msg;
+      statusEl.classList.remove('hidden');
+    }
+    showToast(msg);
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Connect Channel';
+    }
+  }
+}
+
+async function handleSignIn(creds = null, statusEl = null, submitBtn = null) {
+  // Called from sidebar/topbar Sign-in buttons (MouseEvent or null) -> open Sign-In page
+  if (!creds || typeof creds.clientId !== 'string') {
+    openSignInPage();
+    return;
+  }
+
+  const cleanId = creds.clientId.trim();
+  if (!cleanId) {
+    const msg =
+      'Please paste your Google OAuth Desktop Client ID above first — or use the 1-click YouTube @handle connect right above with zero setup.';
+    if (statusEl) {
+      statusEl.textContent = msg;
+      statusEl.classList.remove('hidden');
+    }
+    const idField = document.getElementById('google-client-id-input');
+    if (idField) idField.focus();
+    showToast('Enter a Google OAuth Client ID first');
+    return;
+  }
+
+  if (statusEl) {
+    statusEl.classList.add('hidden');
+  }
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Waiting for browser...';
   }
 
   try {
     showToast('Opening Google sign-in in your system browser...');
-    const res = await window.ytMusicAPI.signIn(creds);
+    const res = await window.ytMusicAPI.signIn({
+      clientId: cleanId,
+      clientSecret: (creds.clientSecret || '').trim(),
+    });
     if (res && res.signedIn) {
       state.account = res;
       state.userPlaylists = [];
@@ -937,10 +1004,20 @@ async function handleSignIn(creds = null) {
         loadUserPlaylistsView(true);
       }
     } else if (res && res.cancelled) {
-      showToast('Continuing in Guest Mode');
+      showToast('Sign-in cancelled — continuing in Guest Mode');
     }
   } catch (err) {
-    showToast(err.message || 'Sign-in did not complete');
+    const msg = err.message || 'Sign-in did not complete';
+    if (statusEl) {
+      statusEl.textContent = msg;
+      statusEl.classList.remove('hidden');
+    }
+    showToast(msg);
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Sign in with Google (Browser)';
+    }
   }
 }
 
@@ -1052,8 +1129,25 @@ async function loadUserPlaylistsView(forceRefresh = false) {
 
     els.trackList.innerHTML = `
       <div class="yt-import-card">
-        <div class="spotify-card-title">Import YouTube / YouTube Music Playlist (Guest Mode)</div>
-        <div class="spotify-card-sub">Works immediately without login — paste any public or unlisted playlist URL (?list=...).</div>
+        <div class="spotify-card-title">Quick Connect with YouTube @handle <span class="optional-tag">No Setup</span></div>
+        <div class="spotify-card-sub">Enter your YouTube @handle or channel URL to sign in instantly and load your public playlists (no Google Cloud setup needed).</div>
+        <form class="spotify-import-form" id="yt-channel-form">
+          <input
+            type="text"
+            id="yt-channel-input"
+            class="spotify-text-input yt-input"
+            placeholder="@yourhandle or https://youtube.com/@yourhandle"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" class="search-submit" id="yt-channel-submit">Connect Channel</button>
+        </form>
+        <div class="inline-error hidden" id="yt-channel-error"></div>
+      </div>
+
+      <div class="yt-import-card" style="margin-top:12px;">
+        <div class="spotify-card-title">Import YouTube / YouTube Music Playlist URL</div>
+        <div class="spotify-card-sub">Paste any public or unlisted playlist URL (?list=...) to load &amp; save its tracks.</div>
         <form class="spotify-import-form" id="yt-import-form">
           <input
             type="text"
@@ -1063,25 +1157,29 @@ async function loadUserPlaylistsView(forceRefresh = false) {
             autocomplete="off"
             spellcheck="false"
           />
-          <button type="submit" class="search-submit">Import &amp; Load</button>
+          <button type="submit" class="secondary-btn">Import &amp; Load</button>
         </form>
       </div>
 
       ${savedCardsHtml}
 
-      <div class="auth-callout" style="margin-top:16px;max-width:100%;">
-        <h3>Sign in with Google via System Browser <span class="optional-tag">Optional</span></h3>
-        <p>Google blocks sign-in inside embedded Electron windows ("This browser or app may not be secure"). To sync your private YouTube Music playlists securely, Pulse opens Google's official OAuth 2.0 login in your real system browser.</p>
+      <div class="auth-callout" style="margin-top:14px;max-width:100%;">
+        <h3>Full Google Account OAuth (Private Playlists) <span class="optional-tag">Advanced · Optional</span></h3>
+        <p>For private YouTube playlists &amp; Liked Music, Pulse uses Google's official Desktop OAuth 2.0 flow in your real system browser:</p>
         <div class="spotify-steps" style="width:100%;">
           <div>1. Open <button type="button" class="inline-link" id="google-cloud-link" style="color:#ff6b86;">Google Cloud Console</button>, enable <strong>YouTube Data API v3</strong>, and create an <strong>OAuth Client ID (Desktop app)</strong>.</div>
-          <div>2. Paste your Client ID (and Client Secret if shown) below — it opens in Chrome/Firefox cleanly:</div>
+          <div class="redirect-uri-row">
+            <code id="google-redirect-uri">${escapeHtml(state.account.redirectUri || 'http://127.0.0.1:43821/google-callback')}</code>
+            <button type="button" class="secondary-btn small-btn" id="copy-google-redirect-btn">Copy</button>
+          </div>
+          <div>2. Paste your Client ID &amp; Client Secret below, then click Sign in:</div>
         </div>
         <form class="google-oauth-form" id="google-oauth-form">
           <input
             type="text"
             id="google-client-id-input"
             class="spotify-text-input yt-input"
-            placeholder="Google OAuth Desktop Client ID..."
+            placeholder="Google OAuth Desktop Client ID (required for OAuth)"
             value="${escapeHtml(state.account.clientId || '')}"
             autocomplete="off"
             spellcheck="false"
@@ -1090,17 +1188,27 @@ async function loadUserPlaylistsView(forceRefresh = false) {
             type="password"
             id="google-client-secret-input"
             class="spotify-text-input yt-input"
-            placeholder="Client Secret (optional)"
+            placeholder="Client Secret (from Google Cloud Desktop OAuth client)"
             autocomplete="off"
             spellcheck="false"
           />
+          <div class="inline-error hidden" id="google-oauth-error"></div>
           <div class="auth-callout-actions">
-            <button type="submit" class="search-submit">Sign in with Google (Browser)</button>
+            <button type="submit" class="search-submit" id="google-oauth-submit">Sign in with Google (Browser)</button>
             <button type="button" class="secondary-btn" id="callout-guest-btn">Continue as Guest</button>
           </div>
         </form>
       </div>
     `;
+
+    document.getElementById('yt-channel-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleConnectChannel(
+        document.getElementById('yt-channel-input').value,
+        document.getElementById('yt-channel-error'),
+        document.getElementById('yt-channel-submit')
+      );
+    });
 
     document.getElementById('yt-import-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1111,12 +1219,26 @@ async function loadUserPlaylistsView(forceRefresh = false) {
       window.ytMusicAPI.openExternal('https://console.cloud.google.com/apis/credentials');
     });
 
+    document.getElementById('copy-google-redirect-btn').addEventListener('click', async () => {
+      const uri = state.account.redirectUri || 'http://127.0.0.1:43821/google-callback';
+      try {
+        await navigator.clipboard.writeText(uri);
+        showToast('Copied Google Redirect URI');
+      } catch {
+        showToast(uri);
+      }
+    });
+
     document.getElementById('google-oauth-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      handleSignIn({
-        clientId: document.getElementById('google-client-id-input').value,
-        clientSecret: document.getElementById('google-client-secret-input').value,
-      });
+      handleSignIn(
+        {
+          clientId: document.getElementById('google-client-id-input').value,
+          clientSecret: document.getElementById('google-client-secret-input').value,
+        },
+        document.getElementById('google-oauth-error'),
+        document.getElementById('google-oauth-submit')
+      );
     });
 
     document.getElementById('callout-guest-btn').addEventListener('click', () => {

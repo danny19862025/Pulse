@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('ytMusicAPI', {
     ipcRenderer.invoke('yt:alternative', title, artist, excludeIds),
   getAccountStatus: () => ipcRenderer.invoke('auth:status'),
   signIn: (creds) => ipcRenderer.invoke('auth:signIn', creds),
+  connectChannel: (handle) => ipcRenderer.invoke('auth:connectChannel', handle),
   signOut: () => ipcRenderer.invoke('auth:signOut'),
   getUserPlaylists: () => ipcRenderer.invoke('yt:playlists'),
   getPlaylistTracks: (browseId) => ipcRenderer.invoke('yt:playlistTracks', browseId),

@@ -18,6 +18,7 @@ const {
   getGoogleYouTubePlaylistTracks,
   parseYoutubePlaylistId,
   importPublicYoutubePlaylist,
+  fetchPublicYoutubeChannel,
 } = require('./youtubeAuth');
 const {
   parseSpotifyInput,
@@ -360,7 +361,9 @@ function startGoogleSystemBrowserSignIn({ clientId, clientSecret } = {}) {
     };
 
     // Open in the user's real system browser (RFC 8252 compliant — never blocked by Google)
-    shell.openExternal(authUrl);
+    shell.openExternal(authUrl).catch((err) => {
+      finish(new Error(`Could not open system browser: ${err.message || err}`));
+    });
   });
 }
 
@@ -822,6 +825,18 @@ ipcMain.handle('yt:alternative', async (_event, title, artist, excludeIds) => {
 ipcMain.handle('auth:status', async () => {
   const saved = loadGoogleAuth();
   const redirectUri = getGoogleRedirectUri();
+
+  // Quick zero-setup YouTube @handle channel connection
+  if (saved && saved.mode === 'channel' && saved.profile) {
+    return {
+      ...saved.profile,
+      signedIn: true,
+      mode: 'channel',
+      clientId: saved.clientId || '',
+      redirectUri,
+    };
+  }
+
   const token = await getValidGoogleToken();
   if (!token) {
     return {
@@ -835,6 +850,7 @@ ipcMain.handle('auth:status', async () => {
     return {
       ...profile,
       signedIn: true,
+      mode: 'oauth',
       clientId: saved.clientId,
       redirectUri,
     };
@@ -845,6 +861,22 @@ ipcMain.handle('auth:status', async () => {
       redirectUri,
     };
   }
+});
+
+ipcMain.handle('auth:connectChannel', async (_event, handleOrUrl) => {
+  const { profile, playlists } = await fetchPublicYoutubeChannel(handleOrUrl);
+  const existing = loadGoogleAuth() || {};
+  saveGoogleAuth({
+    clientId: existing.clientId || '',
+    clientSecret: existing.clientSecret || '',
+    mode: 'channel',
+    profile,
+  });
+  return {
+    ...profile,
+    redirectUri: getGoogleRedirectUri(),
+    playlists,
+  };
 });
 
 ipcMain.handle('auth:signIn', async (_event, creds) => {
@@ -866,12 +898,22 @@ ipcMain.handle('auth:signOut', async () => {
 });
 
 ipcMain.handle('yt:playlists', async () => {
+  const saved = loadGoogleAuth();
+  if (saved && saved.mode === 'channel' && saved.profile?.channelPath) {
+    const { playlists } = await fetchPublicYoutubeChannel(saved.profile.channelPath);
+    return playlists;
+  }
   const token = await getValidGoogleToken();
   if (!token) throw new Error('Not signed in to Google');
   return getGoogleYouTubePlaylists(token);
 });
 
 ipcMain.handle('yt:playlistTracks', async (_event, playlistId) => {
+  const saved = loadGoogleAuth();
+  if (saved && saved.mode === 'channel') {
+    const imported = await importPublicYoutubePlaylist(playlistId);
+    return imported.tracks;
+  }
   const token = await getValidGoogleToken();
   if (!token) throw new Error('Not signed in to Google');
   return getGoogleYouTubePlaylistTracks(token, playlistId);

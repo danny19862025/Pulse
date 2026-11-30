@@ -278,6 +278,149 @@ async function importPublicYoutubePlaylist(input) {
   };
 }
 
+function parseYoutubeChannelHandle(input) {
+  if (!input || typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  if (/^@[a-zA-Z0-9._-]{2,60}$/.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const u = new URL(trimmed);
+    const host = u.hostname.replace(/^www\./, '').replace(/^m\./, '').replace(/^music\./, '');
+    if (host === 'youtube.com') {
+      const first = u.pathname.split('/').filter(Boolean)[0];
+      if (first && first.startsWith('@')) return first;
+      if (first === 'channel') {
+        const cid = u.pathname.split('/').filter(Boolean)[1];
+        if (cid) return `channel/${cid}`;
+      }
+    }
+  } catch {
+    // Allow plain username without @ if alphanumeric
+    if (/^[a-zA-Z0-9._-]{2,60}$/.test(trimmed)) {
+      return `@${trimmed}`;
+    }
+  }
+  return null;
+}
+
+function extractYtInitialData(html) {
+  const markers = ['var ytInitialData = ', 'window["ytInitialData"] = '];
+  for (const marker of markers) {
+    const idx = html.indexOf(marker);
+    if (idx === -1) continue;
+    const start = idx + marker.length;
+    const end = html.indexOf(';</script>', start);
+    if (end !== -1) {
+      try {
+        return JSON.parse(html.slice(start, end));
+      } catch {
+        // try next
+      }
+    }
+  }
+  return null;
+}
+
+function collectChannelPlaylists(obj, results = [], seen = new Set()) {
+  if (!obj || typeof obj !== 'object') return results;
+  // Handle both gridPlaylistRenderer and lockupViewModel
+  if (obj.gridPlaylistRenderer) {
+    const p = obj.gridPlaylistRenderer;
+    const id = p.playlistId;
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      const title =
+        p.title?.simpleText ||
+        (Array.isArray(p.title?.runs) ? p.title.runs.map((r) => r.text).join('') : '') ||
+        'Untitled Playlist';
+      const count =
+        p.videoCountShortText?.simpleText ||
+        (Array.isArray(p.videoCountText?.runs)
+          ? p.videoCountText.runs.map((r) => r.text).join('')
+          : '') ||
+        'Playlist';
+      const thumbs = p.thumbnail?.thumbnails || [];
+      const thumb = thumbs.length > 0 ? thumbs[thumbs.length - 1].url : '';
+      results.push({
+        browseId: id,
+        title,
+        subtitle: count,
+        thumbnail: thumb,
+        isPublicList: true,
+      });
+    }
+    return results;
+  }
+  if (obj.lockupViewModel && obj.lockupViewModel.contentType === 'LOCKUP_CONTENT_TYPE_PLAYLIST') {
+    const m = obj.lockupViewModel;
+    const id = m.contentId;
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      const title = m.metadata?.lockupMetadataViewModel?.title?.content || 'Untitled Playlist';
+      const thumbs =
+        m.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.image
+          ?.sources || [];
+      const thumb = thumbs.length > 0 ? thumbs[thumbs.length - 1].url : '';
+      results.push({
+        browseId: id,
+        title,
+        subtitle: 'Public Playlist',
+        thumbnail: thumb,
+        isPublicList: true,
+      });
+    }
+    return results;
+  }
+  if (Array.isArray(obj)) {
+    for (const el of obj) collectChannelPlaylists(el, results, seen);
+  } else {
+    for (const k of Object.keys(obj)) collectChannelPlaylists(obj[k], results, seen);
+  }
+  return results;
+}
+
+async function fetchPublicYoutubeChannel(handleOrUrl) {
+  const pathSeg = parseYoutubeChannelHandle(handleOrUrl);
+  if (!pathSeg) {
+    throw new Error('Enter a valid YouTube @handle (e.g. @yourname) or channel URL.');
+  }
+  const url = `https://www.youtube.com/${pathSeg}/playlists`;
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': CHROME_UA,
+      'Accept-Language': 'en-US,en;q=0.9',
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Could not find YouTube channel "${pathSeg}" (HTTP ${res.status}).`);
+  }
+  const html = await res.text();
+  const data = extractYtInitialData(html);
+  if (!data) {
+    throw new Error('Could not read channel data from YouTube.');
+  }
+
+  const meta = data.metadata?.channelMetadataRenderer || {};
+  const header = data.header?.pageHeaderRenderer || data.header?.c4TabbedHeaderRenderer || {};
+  const name = meta.title || header.pageTitle || header.title || pathSeg;
+  const avatarThumbs = meta.avatar?.thumbnails || [];
+  const avatar = avatarThumbs.length > 0 ? avatarThumbs[avatarThumbs.length - 1].url : '';
+  const playlists = collectChannelPlaylists(data);
+
+  return {
+    profile: {
+      signedIn: true,
+      mode: 'channel',
+      name,
+      handle: pathSeg.startsWith('@') ? pathSeg : meta.vanityChannelUrl || pathSeg,
+      avatar,
+      channelPath: pathSeg,
+    },
+    playlists,
+  };
+}
+
 module.exports = {
   CHROME_UA,
   generateGooglePKCE,
@@ -289,4 +432,6 @@ module.exports = {
   getGoogleYouTubePlaylistTracks,
   parseYoutubePlaylistId,
   importPublicYoutubePlaylist,
+  parseYoutubeChannelHandle,
+  fetchPublicYoutubeChannel,
 };
