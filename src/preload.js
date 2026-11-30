@@ -11,6 +11,17 @@ contextBridge.exposeInMainWorld('ytMusicAPI', {
   signOut: () => ipcRenderer.invoke('auth:signOut'),
   getUserPlaylists: () => ipcRenderer.invoke('yt:playlists'),
   getPlaylistTracks: (browseId) => ipcRenderer.invoke('yt:playlistTracks', browseId),
+
+  // Spotify integration
+  spotifyStatus: () => ipcRenderer.invoke('spotify:status'),
+  spotifyConnect: (clientId) => ipcRenderer.invoke('spotify:connect', clientId),
+  spotifyDisconnect: () => ipcRenderer.invoke('spotify:disconnect'),
+  spotifyImport: (input) => ipcRenderer.invoke('spotify:import', input),
+  spotifyPlaylists: () => ipcRenderer.invoke('spotify:playlists'),
+  spotifyPlaylistTracks: (id) => ipcRenderer.invoke('spotify:playlistTracks', id),
+  spotifySearch: (query) => ipcRenderer.invoke('spotify:search', query),
+  spotifyResolveTrack: (track) => ipcRenderer.invoke('spotify:resolveTrack', track),
+
   applyEQ: (eqConfig) => ipcRenderer.invoke('eq:apply', eqConfig),
   getAppInfo: () => ipcRenderer.invoke('app:info'),
   openSettingsFolder: () => ipcRenderer.invoke('shell:openSettingsFolder'),

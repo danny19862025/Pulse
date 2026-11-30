@@ -16,7 +16,8 @@ const EQ_PRESETS = {
 };
 
 const state = {
-  view: 'discover', // 'discover' | 'liked' | 'history' | 'playlists' | 'settings' | 'about'
+  platform: null, // null (Platform Picker) | 'ytmusic' | 'spotify'
+  view: 'discover', // 'discover' | 'liked' | 'history' | 'playlists' | 'spotify' | 'settings' | 'about'
   settingsTab: 'eq', // 'eq' | 'general' | 'about'
   searchMode: 'songs', // 'songs' | 'videos'
   lastQuery: '',
@@ -41,6 +42,15 @@ const state = {
   userPlaylists: [],
   activePlaylist: null,
   activePlaylistTracks: [],
+  spotify: {
+    connected: false,
+    clientId: '',
+    redirectUri: 'http://127.0.0.1:43821/spotify-callback',
+    user: null,
+    playlists: [],
+  },
+  savedSpotifyCollections: [],
+  activeSpotifyCollection: null,
   eq: {
     enabled: false,
     preset: 'Flat',
@@ -55,14 +65,54 @@ let pendingVideoId = null;
 let progressTimer = null;
 let isSeeking = false;
 let saveDebounce = null;
+let loadSequenceId = 0;
 
 // DOM Refs
 const els = {
+  platformHome: document.getElementById('platform-home'),
+  appShell: document.getElementById('app-shell'),
+  homeLogo: document.getElementById('home-logo'),
+  homeBrandText: document.getElementById('home-brand-text'),
+  sidebarBrandText: document.getElementById('sidebar-brand-text'),
+  aboutBrandText: document.getElementById('about-brand-text'),
+  sidebarPlatformSub: document.getElementById('sidebar-platform-sub'),
+  switchPlatformBtn: document.getElementById('switch-platform-btn'),
+  chooseYtmBtn: document.getElementById('choose-ytm-btn'),
+  chooseSpotifyBtn: document.getElementById('choose-spotify-btn'),
+  homeEqBtn: document.getElementById('home-eq-btn'),
+  homeAboutBtn: document.getElementById('home-about-btn'),
+  homeYtmStatus: document.getElementById('home-ytm-status'),
+  homeSpotifyStatus: document.getElementById('home-spotify-status'),
   searchForm: document.getElementById('search-form'),
   searchInput: document.getElementById('search-input'),
   searchClear: document.getElementById('search-clear'),
   modeSongs: document.getElementById('mode-songs'),
   modeVideos: document.getElementById('mode-videos'),
+  modeSpotify: document.getElementById('mode-spotify'),
+  spotifyConnectedDot: document.getElementById('spotify-connected-dot'),
+  spotifySection: document.getElementById('spotify-section'),
+  spotifyImportForm: document.getElementById('spotify-import-form'),
+  spotifyImportInput: document.getElementById('spotify-import-input'),
+  spotifyDisconnectedBox: document.getElementById('spotify-disconnected-box'),
+  spotifyConnectedBox: document.getElementById('spotify-connected-box'),
+  spotifyToggleSetupBtn: document.getElementById('spotify-toggle-setup-btn'),
+  spotifySetupDrawer: document.getElementById('spotify-setup-drawer'),
+  spotifyDashboardLink: document.getElementById('spotify-dashboard-link'),
+  spotifyRedirectUri: document.getElementById('spotify-redirect-uri'),
+  copyRedirectBtn: document.getElementById('copy-redirect-btn'),
+  spotifyConnectForm: document.getElementById('spotify-connect-form'),
+  spotifyClientIdInput: document.getElementById('spotify-client-id-input'),
+  spotifyUserAvatar: document.getElementById('spotify-user-avatar'),
+  spotifyUserName: document.getElementById('spotify-user-name'),
+  spotifyUserPlan: document.getElementById('spotify-user-plan'),
+  spotifyUserEmail: document.getElementById('spotify-user-email'),
+  spotifyRefreshBtn: document.getElementById('spotify-refresh-btn'),
+  spotifyDisconnectBtn: document.getElementById('spotify-disconnect-btn'),
+  spotifyLibraryArea: document.getElementById('spotify-library-area'),
+  spotifyAccountPlaylistsHeader: document.getElementById('spotify-account-playlists-header'),
+  spotifyAccountPlaylistsGrid: document.getElementById('spotify-account-playlists-grid'),
+  spotifySavedHeader: document.getElementById('spotify-saved-header'),
+  spotifySavedGrid: document.getElementById('spotify-saved-grid'),
   navItems: document.querySelectorAll('.nav-item'),
   likedCount: document.getElementById('liked-count'),
   viewTitle: document.getElementById('view-title'),
@@ -180,6 +230,12 @@ function showToast(message) {
   }, 2600);
 }
 
+function getTrackKey(track) {
+  if (!track) return '';
+  if (track.spotifyId) return `sp:${track.spotifyId}`;
+  return track.videoId || '';
+}
+
 function scheduleSave() {
   clearTimeout(saveDebounce);
   saveDebounce = setTimeout(() => {
@@ -192,17 +248,34 @@ function scheduleSave() {
       searchMode: state.searchMode,
       videoMode: state.videoMode,
       eq: state.eq,
+      savedSpotifyCollections: state.savedSpotifyCollections.slice(0, 50),
     });
   }, 400);
 }
 
-function isLiked(videoId) {
-  return state.liked.some((t) => t.videoId === videoId);
+function isLiked(trackOrId) {
+  if (!trackOrId) return false;
+  if (typeof trackOrId === 'string') {
+    return state.liked.some((t) => t.videoId === trackOrId || getTrackKey(t) === trackOrId);
+  }
+  const key = getTrackKey(trackOrId);
+  return state.liked.some(
+    (t) =>
+      getTrackKey(t) === key ||
+      (trackOrId.videoId && t.videoId === trackOrId.videoId) ||
+      (trackOrId.spotifyId && t.spotifyId === trackOrId.spotifyId)
+  );
 }
 
 function toggleLike(track) {
-  if (!track || !track.videoId) return;
-  const idx = state.liked.findIndex((t) => t.videoId === track.videoId);
+  if (!track || (!track.videoId && !track.spotifyId)) return;
+  const key = getTrackKey(track);
+  const idx = state.liked.findIndex(
+    (t) =>
+      getTrackKey(t) === key ||
+      (track.videoId && t.videoId === track.videoId) ||
+      (track.spotifyId && t.spotifyId === track.spotifyId)
+  );
   if (idx >= 0) {
     state.liked.splice(idx, 1);
     showToast('Removed from Liked Songs');
@@ -217,10 +290,15 @@ function toggleLike(track) {
 }
 
 function recordHistory(track) {
-  if (!track || !track.videoId) return;
+  if (!track || (!track.videoId && !track.spotifyId)) return;
+  const key = getTrackKey(track);
   state.history = [
     { ...track },
-    ...state.history.filter((t) => t.videoId !== track.videoId),
+    ...state.history.filter(
+      (t) =>
+        getTrackKey(t) !== key &&
+        !(track.videoId && t.videoId === track.videoId)
+    ),
   ].slice(0, 100);
   renderRecentShelf();
   scheduleSave();
@@ -234,7 +312,13 @@ function updateBarLikeState() {
   const track = state.currentTrack;
   els.barLikeBtn.disabled = !track;
   els.openYtBtn.disabled = !track;
-  if (track && isLiked(track.videoId)) {
+  if (track) {
+    els.openYtBtn.title =
+      track.source === 'spotify' && track.spotifyUrl
+        ? 'Open on Spotify'
+        : 'Open on YouTube Music';
+  }
+  if (track && isLiked(track)) {
     els.barLikeBtn.classList.add('liked');
   } else {
     els.barLikeBtn.classList.remove('liked');
@@ -416,14 +500,15 @@ function addToQueue(track) {
   showToast(`Added "${track.title}" to queue`);
 }
 
-function loadAndPlayTrack(track, opts = {}) {
+async function loadAndPlayTrack(track, opts = {}) {
+  const seq = ++loadSequenceId;
   if (!opts.keepAttempts) {
     state.failedAlternativeAttempts.clear();
   }
   state.currentTrack = track;
   state.isBuffering = true;
 
-  // Update Stage & Bottom Bar
+  // Update Stage & Bottom Bar immediately
   els.stageTitle.textContent = track.title;
   els.stageArtist.textContent = track.artist;
   els.barTitle.textContent = track.title;
@@ -448,6 +533,40 @@ function loadAndPlayTrack(track, opts = {}) {
   renderQueue();
   renderTrackPlayingHighlights();
 
+  // Resolve Spotify tracks on-the-fly to full-length playable audio
+  if (!track.videoId && track.source === 'spotify') {
+    try {
+      const resolved = await window.ytMusicAPI.spotifyResolveTrack(track);
+      if (seq !== loadSequenceId) return; // User switched track before resolve finished
+      Object.assign(track, resolved);
+      if (state.queueIndex >= 0 && state.queue[state.queueIndex]) {
+        Object.assign(state.queue[state.queueIndex], resolved);
+      }
+      if (track.thumbnail) {
+        els.stageArt.src = track.thumbnail;
+        els.stageArt.classList.remove('hidden');
+        els.stagePlaceholder.classList.add('hidden');
+        els.barThumb.src = track.thumbnail;
+        els.barThumb.classList.remove('hidden');
+        els.barThumbPlaceholder.classList.add('hidden');
+      }
+      if (track.duration) {
+        els.timeDuration.textContent = track.duration;
+      }
+    } catch (err) {
+      if (seq !== loadSequenceId) return;
+      state.isBuffering = false;
+      updatePlayButtons();
+      showToast(err.message || `Could not play "${track.title}"`);
+      if (state.queueIndex + 1 < state.queue.length) {
+        playNext(true);
+      }
+      return;
+    }
+  }
+
+  if (seq !== loadSequenceId || !track.videoId) return;
+
   if (!opts.skipHistory) {
     recordHistory(track);
   }
@@ -458,6 +577,22 @@ function loadAndPlayTrack(track, opts = {}) {
   } else {
     pendingVideoId = track.videoId;
   }
+
+  // Pre-resolve the next queued Spotify track in background for smooth transitions
+  prefetchNextSpotifyTrack();
+}
+
+function prefetchNextSpotifyTrack() {
+  const nextTrack = state.queue[state.queueIndex + 1];
+  if (!nextTrack || nextTrack.videoId || nextTrack.source !== 'spotify') return;
+  window.ytMusicAPI
+    .spotifyResolveTrack(nextTrack)
+    .then((resolved) => {
+      if (resolved && resolved.videoId) {
+        Object.assign(nextTrack, resolved);
+      }
+    })
+    .catch(() => {});
 }
 
 async function populateRadioQueue(seedTrack) {
@@ -606,32 +741,58 @@ async function performSearch(query, { autoPlayFirst = false } = {}) {
 
   els.welcomeSection.classList.add('hidden');
   els.playlistGrid.classList.add('hidden');
+  els.spotifySection.classList.add('hidden');
   els.settingsSection.classList.add('hidden');
   els.viewTitle.textContent = `Results for "${q}"`;
-  els.viewSubtitle.textContent =
-    state.searchMode === 'songs' ? 'YouTube Music · Songs' : 'YouTube · Videos';
+  const isSpotifyUrl = /open\.spotify\.com\/|spotify:(track|album|playlist|artist):/i.test(q);
+  els.viewSubtitle.textContent = isSpotifyUrl
+    ? 'Spotify Import · Resolving full-length playback'
+    : state.searchMode === 'spotify'
+      ? 'Spotify Catalog · Full-song playback via Pulse'
+      : state.searchMode === 'songs'
+        ? 'YouTube Music · Songs'
+        : 'YouTube · Videos';
   els.viewActions.innerHTML = '';
   els.trackList.innerHTML = '';
 
-  showBanner(`<span class="spinner"></span><span>Searching YouTube Music for "${escapeHtml(q)}"...</span>`);
+  showBanner(
+    `<span class="spinner"></span><span>${
+      isSpotifyUrl ? 'Importing Spotify link...' : `Searching for "${escapeHtml(q)}"...`
+    }</span>`
+  );
 
   try {
-    const results = await window.ytMusicAPI.search(q, state.searchMode);
+    let results = [];
+    if (state.searchMode === 'spotify' && !isSpotifyUrl) {
+      if (state.spotify.connected) {
+        results = await window.ytMusicAPI.spotifySearch(q);
+      } else {
+        results = await window.ytMusicAPI.search(q, 'songs');
+        showToast('Showing YouTube Music results — connect Spotify in the Spotify tab to search Spotify directly');
+      }
+    } else {
+      results = await window.ytMusicAPI.search(q, state.searchMode === 'videos' ? 'videos' : 'songs');
+    }
     state.searchResults = results || [];
     hideBanner();
 
     if (state.searchResults.length === 0) {
-      showBanner('No tracks found. Try a different search term or paste a YouTube link.');
+      showBanner('No tracks found. Try a different search term or paste a YouTube / Spotify link.');
       return;
     }
 
+    const isSpotifyRes = state.searchResults[0].source === 'spotify';
     els.viewSubtitle.textContent = `${state.searchResults.length} ${
-      state.searchMode === 'songs' ? 'songs' : 'videos'
+      isSpotifyRes ? 'Spotify tracks' : state.searchMode === 'videos' ? 'videos' : 'songs'
     } found · Click any track to play immediately`;
 
     renderTrackList(state.searchResults);
 
-    if (autoPlayFirst || state.searchResults[0].source === 'direct') {
+    if (
+      autoPlayFirst ||
+      state.searchResults[0].source === 'direct' ||
+      (isSpotifyUrl && state.searchResults.length === 1)
+    ) {
       playTrackFromList(state.searchResults, 0);
     }
   } catch (err) {
@@ -679,6 +840,7 @@ function renderAccountUI() {
       els.accountAvatar.classList.add('hidden');
     }
   }
+  updateHomeStatusPills();
 }
 
 async function handleSignIn() {
@@ -867,10 +1029,70 @@ function renderOpenedPlaylist() {
   renderTrackList(state.activePlaylistTracks);
 }
 
+/* ==================== Platform Picker & Workspace Switching ==================== */
+function showPlatformHome() {
+  state.platform = null;
+  els.platformHome.classList.remove('hidden');
+  updateHomeStatusPills();
+}
+
+function selectPlatform(platform, initialView = null) {
+  state.platform = platform;
+  els.appShell.dataset.platform = platform;
+  els.platformHome.classList.add('hidden');
+
+  if (platform === 'spotify') {
+    els.sidebarPlatformSub.textContent = 'Spotify';
+    state.searchMode = 'spotify';
+    els.searchInput.placeholder = 'Search Spotify or paste a Spotify track / album / playlist link...';
+    els.modeSongs.classList.remove('active');
+    els.modeVideos.classList.remove('active');
+    els.modeSpotify.classList.add('active');
+    state.activeSpotifyCollection = null;
+    switchView(initialView || 'spotify');
+  } else {
+    els.sidebarPlatformSub.textContent = 'YouTube Music';
+    if (state.searchMode === 'spotify') {
+      state.searchMode = 'songs';
+    }
+    els.searchInput.placeholder = 'Search YouTube Music songs, artists, or paste a YouTube link...';
+    els.modeSongs.classList.toggle('active', state.searchMode === 'songs');
+    els.modeVideos.classList.toggle('active', state.searchMode === 'videos');
+    els.modeSpotify.classList.remove('active');
+    switchView(initialView || 'discover');
+    if (!initialView || initialView === 'discover') {
+      els.searchInput.focus();
+    }
+  }
+}
+
+function updateHomeStatusPills() {
+  if (state.account && state.account.signedIn) {
+    els.homeYtmStatus.textContent = state.account.name || 'Signed In';
+    els.homeYtmStatus.classList.add('signed-in');
+  } else {
+    els.homeYtmStatus.textContent = 'Guest Mode';
+    els.homeYtmStatus.classList.remove('signed-in');
+  }
+
+  if (state.spotify && state.spotify.connected) {
+    els.homeSpotifyStatus.textContent = state.spotify.user?.name || 'Connected';
+    els.homeSpotifyStatus.classList.add('connected');
+  } else {
+    els.homeSpotifyStatus.textContent = 'Guest Mode';
+    els.homeSpotifyStatus.classList.remove('connected');
+  }
+}
+
 /* ==================== Equalizer (10-Band DSP) & Settings ==================== */
 function updateLogoPlaybackState() {
-  els.sidebarLogo.classList.toggle('is-playing', state.isPlaying);
-  els.aboutLogo.classList.toggle('is-playing', state.isPlaying);
+  const playing = state.isPlaying;
+  els.sidebarLogo.classList.toggle('is-playing', playing);
+  els.aboutLogo.classList.toggle('is-playing', playing);
+  els.homeLogo.classList.toggle('is-playing', playing);
+  els.sidebarBrandText.classList.toggle('is-playing', playing);
+  els.homeBrandText.classList.toggle('is-playing', playing);
+  els.aboutBrandText.classList.toggle('is-playing', playing);
 }
 
 function applyLogoMotionPreference() {
@@ -1086,11 +1308,331 @@ function renderSettingsView(tabOverride = null) {
   }
 }
 
+/* ==================== Spotify Hub, Import & Optional PKCE Auth ==================== */
+function renderSpotifyAccountUI() {
+  const connected = Boolean(state.spotify && state.spotify.connected);
+  els.spotifyConnectedDot.classList.toggle('hidden', !connected);
+  els.spotifyDisconnectedBox.classList.toggle('hidden', connected);
+  els.spotifyConnectedBox.classList.toggle('hidden', !connected);
+  els.spotifyRedirectUri.textContent =
+    state.spotify.redirectUri || 'http://127.0.0.1:43821/spotify-callback';
+
+  if (state.spotify.clientId && !els.spotifyClientIdInput.value) {
+    els.spotifyClientIdInput.value = state.spotify.clientId;
+  }
+
+  if (connected && state.spotify.user) {
+    els.spotifyUserName.textContent = state.spotify.user.name || 'Spotify User';
+    els.spotifyUserPlan.textContent = state.spotify.user.product || 'Connected';
+    els.spotifyUserEmail.textContent = state.spotify.user.email || 'Synced with Spotify Web API';
+    if (state.spotify.user.avatar) {
+      els.spotifyUserAvatar.src = state.spotify.user.avatar;
+      els.spotifyUserAvatar.classList.remove('hidden');
+    } else {
+      els.spotifyUserAvatar.classList.add('hidden');
+    }
+  }
+  updateHomeStatusPills();
+}
+
+async function loadSpotifyView(forceRefreshPlaylists = false) {
+  els.welcomeSection.classList.add('hidden');
+  els.playlistGrid.classList.add('hidden');
+  els.settingsSection.classList.add('hidden');
+  hideBanner();
+  renderSpotifyAccountUI();
+
+  if (state.activeSpotifyCollection) {
+    renderOpenedSpotifyCollection();
+    return;
+  }
+
+  els.spotifySection.classList.remove('hidden');
+  els.trackList.innerHTML = '';
+  els.viewTitle.textContent = 'Spotify';
+  els.viewSubtitle.textContent = state.spotify.connected
+    ? `Connected as ${state.spotify.user?.name || 'Spotify User'} · Full-song playback with 10-band EQ`
+    : 'Import any Spotify track, album, or playlist in Guest Mode — or optionally connect your Spotify account.';
+  els.viewActions.innerHTML = '';
+
+  renderSavedSpotifyImports();
+
+  if (state.spotify.connected) {
+    if (state.spotify.playlists.length === 0 || forceRefreshPlaylists) {
+      els.spotifyAccountPlaylistsHeader.classList.remove('hidden');
+      els.spotifyAccountPlaylistsGrid.classList.add('hidden');
+      showBanner('<span class="spinner"></span><span>Loading your Spotify playlists...</span>');
+      try {
+        state.spotify.playlists = await window.ytMusicAPI.spotifyPlaylists();
+        hideBanner();
+      } catch (err) {
+        showBanner(escapeHtml(err.message || 'Could not load Spotify playlists.'), true);
+      }
+    }
+    renderSpotifyAccountPlaylists();
+  } else {
+    els.spotifyAccountPlaylistsHeader.classList.add('hidden');
+    els.spotifyAccountPlaylistsGrid.classList.add('hidden');
+  }
+}
+
+function renderSpotifyAccountPlaylists() {
+  const list = state.spotify.playlists || [];
+  if (list.length === 0) {
+    els.spotifyAccountPlaylistsHeader.classList.add('hidden');
+    els.spotifyAccountPlaylistsGrid.classList.add('hidden');
+    return;
+  }
+  els.spotifyAccountPlaylistsHeader.classList.remove('hidden');
+  els.spotifyAccountPlaylistsGrid.classList.remove('hidden');
+  els.spotifyAccountPlaylistsGrid.innerHTML = list
+    .map(
+      (pl, idx) => `
+      <div class="playlist-card" data-sp-acc-idx="${idx}">
+        <div class="playlist-cover spotify-cover">
+          ${
+            pl.thumbnail
+              ? `<img src="${escapeHtml(pl.thumbnail)}" alt="" loading="lazy" />`
+              : `<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.8">
+                   <path d="M12 21s-7-4.35-9.33-8.28C.95 9.84 2.4 6 6.2 6c2.04 0 3.45 1.12 4.3 2.34C11.35 7.12 12.76 6 14.8 6c3.8 0 5.25 3.84 3.53 6.72C19 16.65 12 21 12 21z" />
+                 </svg>`
+          }
+        </div>
+        <div class="playlist-title">${escapeHtml(pl.title)}</div>
+        <div class="playlist-sub">${escapeHtml(pl.subtitle || 'Spotify')}</div>
+      </div>
+    `
+    )
+    .join('');
+
+  els.spotifyAccountPlaylistsGrid.querySelectorAll('[data-sp-acc-idx]').forEach((card) => {
+    card.addEventListener('click', () => {
+      const idx = Number(card.dataset.spAccIdx);
+      openSpotifyAccountPlaylist(list[idx]);
+    });
+  });
+}
+
+function renderSavedSpotifyImports() {
+  const saved = state.savedSpotifyCollections || [];
+  if (saved.length === 0) {
+    els.spotifySavedHeader.classList.add('hidden');
+    els.spotifySavedGrid.classList.add('hidden');
+    return;
+  }
+  els.spotifySavedHeader.classList.remove('hidden');
+  els.spotifySavedGrid.classList.remove('hidden');
+  els.spotifySavedGrid.innerHTML = saved
+    .map(
+      (col, idx) => `
+      <div class="playlist-card" data-sp-saved-idx="${idx}">
+        <div class="playlist-card-head">
+          <div class="playlist-cover spotify-cover">
+            ${
+              col.entity.thumbnail
+                ? `<img src="${escapeHtml(col.entity.thumbnail)}" alt="" loading="lazy" />`
+                : `<svg viewBox="0 0 24 24" width="36" height="36" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg>`
+            }
+          </div>
+          <button class="playlist-delete-btn" data-sp-del-idx="${idx}" title="Remove saved playlist" aria-label="Remove">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <div class="playlist-title">${escapeHtml(col.entity.title)}</div>
+        <div class="playlist-sub">${escapeHtml(col.entity.subtitle || `${col.tracks.length} tracks`)}</div>
+      </div>
+    `
+    )
+    .join('');
+
+  els.spotifySavedGrid.querySelectorAll('[data-sp-saved-idx]').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.playlist-delete-btn')) return;
+      const idx = Number(card.dataset.spSavedIdx);
+      state.activeSpotifyCollection = { ...saved[idx], isSaved: true };
+      renderOpenedSpotifyCollection();
+    });
+  });
+
+  els.spotifySavedGrid.querySelectorAll('[data-sp-del-idx]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = Number(btn.dataset.spDelIdx);
+      state.savedSpotifyCollections.splice(idx, 1);
+      scheduleSave();
+      renderSavedSpotifyImports();
+      showToast('Removed saved Spotify import');
+    });
+  });
+}
+
+async function openSpotifyAccountPlaylist(pl) {
+  if (!pl) return;
+  els.spotifySection.classList.add('hidden');
+  els.trackList.innerHTML = '';
+  els.viewTitle.textContent = pl.title;
+  els.viewSubtitle.textContent = pl.subtitle || 'Spotify Playlist';
+  els.viewActions.innerHTML = `<button class="secondary-btn" id="back-sp-btn">← Back</button>`;
+  document.getElementById('back-sp-btn').addEventListener('click', () => {
+    state.activeSpotifyCollection = null;
+    loadSpotifyView(false);
+  });
+
+  showBanner(`<span class="spinner"></span><span>Loading tracks from "${escapeHtml(pl.title)}"...</span>`);
+  try {
+    const tracks = await window.ytMusicAPI.spotifyPlaylistTracks(pl.id);
+    hideBanner();
+    state.activeSpotifyCollection = {
+      entity: pl,
+      tracks: tracks || [],
+      isAccountPlaylist: true,
+    };
+    renderOpenedSpotifyCollection();
+  } catch (err) {
+    showBanner(escapeHtml(err.message || 'Could not load Spotify playlist tracks.'), true);
+  }
+}
+
+async function handleSpotifyImport(input) {
+  const val = (input || '').trim();
+  if (!val) return;
+  els.spotifySection.classList.add('hidden');
+  els.trackList.innerHTML = '';
+  els.viewTitle.textContent = 'Importing from Spotify...';
+  els.viewSubtitle.textContent = 'Fetching tracklist metadata';
+  els.viewActions.innerHTML = `<button class="secondary-btn" id="back-sp-btn">← Back</button>`;
+  document.getElementById('back-sp-btn').addEventListener('click', () => {
+    state.activeSpotifyCollection = null;
+    loadSpotifyView(false);
+  });
+  showBanner('<span class="spinner"></span><span>Reading Spotify link...</span>');
+
+  try {
+    const imported = await window.ytMusicAPI.spotifyImport(val);
+    hideBanner();
+    els.spotifyImportInput.value = '';
+    const alreadySaved = state.savedSpotifyCollections.some(
+      (c) => c.entity.id === imported.entity.id
+    );
+    state.activeSpotifyCollection = {
+      entity: imported.entity,
+      tracks: imported.tracks,
+      isSaved: alreadySaved,
+    };
+    renderOpenedSpotifyCollection();
+    if (imported.tracks.length === 1) {
+      playTrackFromList(imported.tracks, 0);
+    }
+  } catch (err) {
+    hideBanner();
+    els.spotifySection.classList.remove('hidden');
+    showBanner(escapeHtml(err.message || 'Could not import Spotify link.'), true);
+  }
+}
+
+function renderOpenedSpotifyCollection() {
+  const col = state.activeSpotifyCollection;
+  if (!col) return;
+  els.spotifySection.classList.add('hidden');
+  hideBanner();
+
+  els.viewTitle.textContent = col.entity.title;
+  els.viewSubtitle.textContent = `${col.tracks.length} Spotify ${
+    col.tracks.length === 1 ? 'track' : 'tracks'
+  } · Click any song to play full audio with Pulse EQ`;
+
+  const canSave = !col.isAccountPlaylist && !col.isSaved && col.tracks.length > 0;
+  els.viewActions.innerHTML = `
+    <button class="secondary-btn" id="back-sp-btn">← Back</button>
+    ${canSave ? '<button class="secondary-btn" id="save-sp-col-btn">Save to Library</button>' : ''}
+    ${col.tracks.length > 0 ? '<button class="spotify-primary-btn" id="play-all-sp-btn">Play All</button>' : ''}
+  `;
+
+  document.getElementById('back-sp-btn').addEventListener('click', () => {
+    state.activeSpotifyCollection = null;
+    loadSpotifyView(false);
+  });
+
+  const saveBtn = document.getElementById('save-sp-col-btn');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', () => {
+      state.savedSpotifyCollections.unshift({
+        entity: col.entity,
+        tracks: col.tracks,
+      });
+      col.isSaved = true;
+      scheduleSave();
+      renderOpenedSpotifyCollection();
+      showToast(`Saved "${col.entity.title}" to Spotify Imports`);
+    });
+  }
+
+  const playAllBtn = document.getElementById('play-all-sp-btn');
+  if (playAllBtn) {
+    playAllBtn.addEventListener('click', () => {
+      playTrackFromList(col.tracks, 0);
+    });
+  }
+
+  if (col.tracks.length === 0) {
+    els.trackList.innerHTML = '';
+    showBanner('No playable tracks found in this Spotify collection.');
+    return;
+  }
+  renderTrackList(col.tracks);
+}
+
+async function handleSpotifyConnect(clientId) {
+  try {
+    showToast('Opening Spotify sign-in window...');
+    const res = await window.ytMusicAPI.spotifyConnect(clientId);
+    if (res && res.connected) {
+      state.spotify = { ...state.spotify, ...res, playlists: [] };
+      els.spotifySetupDrawer.classList.add('hidden');
+      renderSpotifyAccountUI();
+      showToast(`Connected Spotify as ${res.user?.name || 'Spotify User'}`);
+      if (state.view === 'spotify') {
+        loadSpotifyView(true);
+      }
+    } else if (res && res.cancelled) {
+      showToast('Spotify sign-in cancelled — continuing in Guest Mode');
+    }
+  } catch (err) {
+    showToast(err.message || 'Spotify sign-in failed');
+  }
+}
+
+async function handleSpotifyDisconnect() {
+  try {
+    const res = await window.ytMusicAPI.spotifyDisconnect();
+    state.spotify = { ...state.spotify, ...res, user: null, playlists: [] };
+    if (state.activeSpotifyCollection && state.activeSpotifyCollection.isAccountPlaylist) {
+      state.activeSpotifyCollection = null;
+    }
+    renderSpotifyAccountUI();
+    showToast('Disconnected Spotify account');
+    if (state.view === 'spotify') {
+      loadSpotifyView(false);
+    }
+  } catch {
+    showToast('Could not disconnect Spotify');
+  }
+}
+
 function renderCurrentView() {
   hideBanner();
   els.viewActions.innerHTML = '';
   els.playlistGrid.classList.add('hidden');
+  els.spotifySection.classList.add('hidden');
   els.settingsSection.classList.add('hidden');
+
+  if (state.view === 'spotify') {
+    loadSpotifyView(false);
+    return;
+  }
 
   if (state.view === 'settings') {
     renderSettingsView();
@@ -1187,15 +1729,18 @@ function renderRecentShelf() {
 }
 
 function renderTrackList(tracks) {
-  const activeId = state.currentTrack ? state.currentTrack.videoId : null;
+  const activeKey = getTrackKey(state.currentTrack);
   els.trackList.innerHTML = tracks
     .map((track, idx) => {
-      const isCurrent = track.videoId === activeId;
-      const liked = isLiked(track.videoId);
+      const key = getTrackKey(track);
+      const isCurrent = Boolean(activeKey && key === activeKey);
+      const liked = isLiked(track);
       const sub = track.album ? `${track.artist} · ${track.album}` : track.artist;
+      const spotifyBadge =
+        track.source === 'spotify' ? '<span class="source-pill-spotify">Spotify</span>' : '';
 
       return `
-        <div class="track-row ${isCurrent ? 'playing' : ''}" data-index="${idx}" data-id="${escapeHtml(track.videoId)}">
+        <div class="track-row ${isCurrent ? 'playing' : ''}" data-index="${idx}" data-id="${escapeHtml(key)}">
           <div class="track-thumb-wrap">
             <img class="track-thumb" src="${escapeHtml(track.thumbnail)}" alt="" loading="lazy" />
             <div class="track-thumb-overlay">
@@ -1207,7 +1752,7 @@ function renderTrackList(tracks) {
             </div>
           </div>
           <div class="track-meta">
-            <div class="track-title">${escapeHtml(track.title)}</div>
+            <div class="track-title">${spotifyBadge}${escapeHtml(track.title)}</div>
             <div class="track-sub">${escapeHtml(sub)}</div>
           </div>
           <div class="track-duration">${escapeHtml(track.duration || '')}</div>
@@ -1234,7 +1779,7 @@ function renderTrackList(tracks) {
       if (e.target.closest('button')) return;
       const idx = Number(row.dataset.index);
       const clicked = tracks[idx];
-      if (state.currentTrack && state.currentTrack.videoId === clicked.videoId) {
+      if (state.currentTrack && getTrackKey(state.currentTrack) === getTrackKey(clicked)) {
         togglePlayPause();
       } else {
         playTrackFromList(tracks, idx);
@@ -1260,9 +1805,9 @@ function renderTrackList(tracks) {
 }
 
 function renderTrackPlayingHighlights() {
-  const activeId = state.currentTrack ? state.currentTrack.videoId : null;
+  const activeKey = getTrackKey(state.currentTrack);
   els.trackList.querySelectorAll('.track-row').forEach((row) => {
-    const isCurrent = row.dataset.id === activeId;
+    const isCurrent = Boolean(activeKey && row.dataset.id === activeKey);
     row.classList.toggle('playing', isCurrent);
     const overlay = row.querySelector('.track-thumb-overlay');
     if (overlay) {
@@ -1328,7 +1873,31 @@ function renderQueue() {
 function bindEvents() {
   els.searchForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    performSearch(els.searchInput.value);
+    const raw = els.searchInput.value.trim();
+    if (!raw) return;
+    if (
+      state.platform === 'spotify' &&
+      /open\.spotify\.com\/|spotify:(track|album|playlist|artist):/i.test(raw)
+    ) {
+      state.view = 'spotify';
+      updateNavActive();
+      handleSpotifyImport(raw);
+      return;
+    }
+    performSearch(raw);
+  });
+
+  // Platform Picker first-page actions
+  els.chooseYtmBtn.addEventListener('click', () => selectPlatform('ytmusic'));
+  els.chooseSpotifyBtn.addEventListener('click', () => selectPlatform('spotify'));
+  els.switchPlatformBtn.addEventListener('click', showPlatformHome);
+  els.homeEqBtn.addEventListener('click', () => {
+    state.settingsTab = 'eq';
+    selectPlatform('ytmusic', 'settings');
+  });
+  els.homeAboutBtn.addEventListener('click', () => {
+    state.settingsTab = 'about';
+    selectPlatform('ytmusic', 'about');
   });
 
   els.searchInput.addEventListener('input', () => {
@@ -1344,14 +1913,15 @@ function bindEvents() {
     els.searchInput.focus();
   });
 
-  // Mode toggle (Songs vs Videos)
-  [els.modeSongs, els.modeVideos].forEach((btn) => {
+  // Mode toggle (Songs vs Videos vs Spotify)
+  [els.modeSongs, els.modeVideos, els.modeSpotify].forEach((btn) => {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.mode;
       if (mode === state.searchMode) return;
       state.searchMode = mode;
       els.modeSongs.classList.toggle('active', mode === 'songs');
       els.modeVideos.classList.toggle('active', mode === 'videos');
+      els.modeSpotify.classList.toggle('active', mode === 'spotify');
       if (state.lastQuery && state.view === 'discover') {
         performSearch(state.lastQuery);
       }
@@ -1363,6 +1933,8 @@ function bindEvents() {
     btn.addEventListener('click', () => {
       if (btn.dataset.view === 'playlists') {
         state.activePlaylist = null;
+      } else if (btn.dataset.view === 'spotify') {
+        state.activeSpotifyCollection = null;
       } else if (btn.dataset.view === 'settings' && state.settingsTab === 'about') {
         state.settingsTab = 'eq';
       }
@@ -1370,9 +1942,44 @@ function bindEvents() {
     });
   });
 
-  // Clicking brand header returns to Discover
+  // Spotify Hub events
+  els.spotifyImportForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    handleSpotifyImport(els.spotifyImportInput.value);
+  });
+
+  els.spotifyToggleSetupBtn.addEventListener('click', () => {
+    els.spotifySetupDrawer.classList.toggle('hidden');
+  });
+
+  els.spotifyDashboardLink.addEventListener('click', () => {
+    window.ytMusicAPI.openExternal('https://developer.spotify.com/dashboard');
+  });
+
+  els.copyRedirectBtn.addEventListener('click', async () => {
+    const uri = state.spotify.redirectUri || 'http://127.0.0.1:43821/spotify-callback';
+    try {
+      await navigator.clipboard.writeText(uri);
+      showToast('Copied Redirect URI');
+    } catch {
+      showToast(uri);
+    }
+  });
+
+  els.spotifyConnectForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    handleSpotifyConnect(els.spotifyClientIdInput.value);
+  });
+
+  els.spotifyRefreshBtn.addEventListener('click', () => {
+    loadSpotifyView(true);
+  });
+
+  els.spotifyDisconnectBtn.addEventListener('click', handleSpotifyDisconnect);
+
+  // Clicking brand header returns to Platform Picker
   els.brandHeader.addEventListener('click', () => {
-    switchView('discover');
+    showPlatformHome();
   });
 
   // Settings sub-tabs
@@ -1389,7 +1996,11 @@ function bindEvents() {
   // Bottom bar quick EQ button
   els.barEqBtn.addEventListener('click', () => {
     state.settingsTab = 'eq';
-    switchView('settings');
+    if (!state.platform) {
+      selectPlatform('ytmusic', 'settings');
+    } else {
+      switchView('settings');
+    }
   });
 
   // EQ Master Enable & Reset
@@ -1533,7 +2144,10 @@ function bindEvents() {
   });
 
   els.openYtBtn.addEventListener('click', () => {
-    if (state.currentTrack) {
+    if (!state.currentTrack) return;
+    if (state.currentTrack.source === 'spotify' && state.currentTrack.spotifyUrl) {
+      window.ytMusicAPI.openExternal(state.currentTrack.spotifyUrl);
+    } else if (state.currentTrack.videoId) {
       window.ytMusicAPI.openExternal(
         `https://music.youtube.com/watch?v=${state.currentTrack.videoId}`
       );
@@ -1681,10 +2295,18 @@ async function init() {
       if (typeof saved.animateLogo === 'boolean') {
         state.animateLogo = saved.animateLogo;
       }
-      if (saved.searchMode === 'songs' || saved.searchMode === 'videos') {
+      if (
+        saved.searchMode === 'songs' ||
+        saved.searchMode === 'videos' ||
+        saved.searchMode === 'spotify'
+      ) {
         state.searchMode = saved.searchMode;
         els.modeSongs.classList.toggle('active', state.searchMode === 'songs');
         els.modeVideos.classList.toggle('active', state.searchMode === 'videos');
+        els.modeSpotify.classList.toggle('active', state.searchMode === 'spotify');
+      }
+      if (Array.isArray(saved.savedSpotifyCollections)) {
+        state.savedSpotifyCollections = saved.savedSpotifyCollections;
       }
       if (typeof saved.videoMode === 'boolean') {
         state.videoMode = saved.videoMode;
@@ -1710,8 +2332,8 @@ async function init() {
   syncEQUI();
   updateLikedBadge();
   renderAccountUI();
-  renderCurrentView();
-  els.searchInput.focus();
+  renderSpotifyAccountUI();
+  showPlatformHome();
 
   // Populate About runtime info
   window.ytMusicAPI
@@ -1723,7 +2345,7 @@ async function init() {
     })
     .catch(() => {});
 
-  // Silently restore existing signed-in session if present (non-blocking, stays Guest if signed out)
+  // Silently restore existing signed-in Google & Spotify sessions if present
   window.ytMusicAPI
     .getAccountStatus()
     .then((info) => {
@@ -1732,9 +2354,17 @@ async function init() {
         renderAccountUI();
       }
     })
-    .catch(() => {
-      // Remain in Guest Mode
-    });
+    .catch(() => {});
+
+  window.ytMusicAPI
+    .spotifyStatus()
+    .then((sp) => {
+      if (sp) {
+        state.spotify = { ...state.spotify, ...sp };
+        renderSpotifyAccountUI();
+      }
+    })
+    .catch(() => {});
 }
 
 init();

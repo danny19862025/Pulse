@@ -10,7 +10,91 @@
   <body>
     <div id="ambient-bg" class="ambient-bg"></div>
 
-    <div class="app-shell">
+    <!-- First Page: Platform Picker (YouTube Music vs Spotify) -->
+    <div id="platform-home" class="platform-home">
+      <div class="platform-home-top">
+        <button class="secondary-btn small-btn" id="home-eq-btn">Equalizer &amp; Settings</button>
+        <button class="secondary-btn small-btn" id="home-about-btn">About</button>
+      </div>
+
+      <div class="platform-home-center">
+        <div class="home-brand-hero">
+          <div class="home-logo-wrap pulse-logo-animated" id="home-logo" aria-hidden="true">
+            <div class="logo-halo"></div>
+            <svg class="logo-orbit-svg" viewBox="0 0 120 120" width="76" height="76" fill="none">
+              <defs>
+                <linearGradient id="homeTileGrad" x1="20" y1="20" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ff2d55" />
+                  <stop offset="55%" stop-color="#ff4d6d" />
+                  <stop offset="100%" stop-color="#a855f7" />
+                </linearGradient>
+              </defs>
+              <g class="logo-orbit-ring">
+                <circle cx="60" cy="60" r="52" stroke="rgba(255,255,255,0.28)" stroke-width="2" stroke-dasharray="4 6" />
+                <circle class="logo-orbit-dot" cx="60" cy="8" r="5" fill="#ff6b86" />
+              </g>
+              <rect x="28" y="28" width="64" height="64" rx="18" fill="url(#homeTileGrad)" />
+              <rect x="28" y="28" width="64" height="30" rx="18" fill="#ffffff" fill-opacity="0.16" />
+              <g class="logo-wave-bars" fill="#ffffff">
+                <rect class="wave-bar b1" x="45" y="54" width="5.5" height="16" rx="2.75" />
+                <rect class="wave-bar b2" x="57.25" y="45" width="5.5" height="30" rx="2.75" />
+                <rect class="wave-bar b3" x="69.5" y="51" width="5.5" height="20" rx="2.75" />
+              </g>
+            </svg>
+          </div>
+          <h1 class="home-title pulse-dance-text" id="home-brand-text" aria-label="Pulse">
+            <span>P</span><span>u</span><span>l</span><span>s</span><span>e</span>
+          </h1>
+          <p class="home-subtitle">Choose a music platform to start listening. Account sign-in is optional on both.</p>
+        </div>
+
+        <div class="platform-cards">
+          <button class="platform-card ytm-card" id="choose-ytm-btn">
+            <div class="platform-card-top">
+              <div class="platform-icon ytm-icon">
+                <svg viewBox="0 0 28 28" width="30" height="30" fill="none">
+                  <circle cx="14" cy="14" r="13" fill="#ff0033" />
+                  <circle cx="14" cy="14" r="8.5" stroke="#fff" stroke-width="1.4" stroke-opacity="0.9" />
+                  <polygon points="11.6,9.8 18.8,14 11.6,18.2" fill="#fff" />
+                </svg>
+              </div>
+              <span class="platform-status-pill" id="home-ytm-status">Guest Mode</span>
+            </div>
+            <div class="platform-card-body">
+              <h2>YouTube Music</h2>
+              <p>Search songs &amp; music videos, paste YouTube links, enjoy Autoplay Radio, and optionally sync your YouTube playlists.</p>
+            </div>
+            <div class="platform-card-cta">
+              <span>Open YouTube Music</span>
+              <span class="cta-arrow">→</span>
+            </div>
+          </button>
+
+          <button class="platform-card spotify-card" id="choose-spotify-btn">
+            <div class="platform-card-top">
+              <div class="platform-icon spotify-icon">
+                <svg viewBox="0 0 24 24" width="32" height="32" fill="#1db954">
+                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.58 14.42c-.18.3-.56.39-.86.21-2.36-1.44-5.32-1.77-8.82-.97-.34.08-.67-.13-.75-.47-.08-.34.13-.67.47-.75 3.83-.87 7.11-.5 9.75 1.12.3.18.39.56.21.86zm1.22-2.72c-.23.37-.71.49-1.08.26-2.7-1.66-6.81-2.14-10-1.17-.42.13-.86-.11-.99-.53-.13-.42.11-.86.53-.99 3.65-1.11 8.19-.57 11.28 1.34.37.23.49.71.26 1.09zm.11-2.83c-3.23-1.92-8.57-2.1-11.66-1.16-.5.15-1.02-.13-1.17-.62-.15-.5.13-1.02.62-1.17 3.55-1.08 9.45-.87 13.17 1.34.45.27.59.85.33 1.29-.27.45-.85.59-1.29.32z" />
+                </svg>
+              </div>
+              <span class="platform-status-pill" id="home-spotify-status">Guest Mode</span>
+            </div>
+            <div class="platform-card-body">
+              <h2>Spotify</h2>
+              <p>Import any Spotify track, album, or playlist instantly, optionally connect your Spotify account, and play full tracks with 10-band EQ.</p>
+            </div>
+            <div class="platform-card-cta">
+              <span>Open Spotify</span>
+              <span class="cta-arrow">→</span>
+            </div>
+          </button>
+        </div>
+
+        <p class="home-footnote">Queue, Liked Songs, Recently Played, and the 10-Band Equalizer stay seamlessly unified while you switch platforms.</p>
+      </div>
+    </div>
+
+    <div class="app-shell" id="app-shell" data-platform="ytmusic">
       <!-- Left Sidebar -->
       <aside class="sidebar">
         <div class="brand" id="brand-header" title="Pulse — YouTube Music Player">
@@ -38,10 +122,19 @@
             </svg>
           </div>
           <div class="brand-text">
-            <span class="brand-name">Pulse</span>
-            <span class="brand-sub">YouTube Music</span>
+            <span class="brand-name pulse-dance-text" id="sidebar-brand-text" aria-label="Pulse">
+              <span>P</span><span>u</span><span>l</span><span>s</span><span>e</span>
+            </span>
+            <span class="brand-sub" id="sidebar-platform-sub">YouTube Music</span>
           </div>
         </div>
+
+        <button class="switch-platform-btn" id="switch-platform-btn" title="Return to Platform Picker">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+          <span>Switch Platform</span>
+        </button>
 
         <nav class="nav-list" aria-label="Primary">
           <button class="nav-item active" data-view="discover" id="nav-discover">
@@ -78,6 +171,14 @@
             <span>YT Playlists</span>
           </button>
 
+          <button class="nav-item" data-view="spotify" id="nav-spotify">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" class="spotify-nav-icon">
+              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.58 14.42c-.18.3-.56.39-.86.21-2.36-1.44-5.32-1.77-8.82-.97-.34.08-.67-.13-.75-.47-.08-.34.13-.67.47-.75 3.83-.87 7.11-.5 9.75 1.12.3.18.39.56.21.86zm1.22-2.72c-.23.37-.71.49-1.08.26-2.7-1.66-6.81-2.14-10-1.17-.42.13-.86-.11-.99-.53-.13-.42.11-.86.53-.99 3.65-1.11 8.19-.57 11.28 1.34.37.23.49.71.26 1.09zm.11-2.83c-3.23-1.92-8.57-2.1-11.66-1.16-.5.15-1.02-.13-1.17-.62-.15-.5.13-1.02.62-1.17 3.55-1.08 9.45-.87 13.17 1.34.45.27.59.85.33 1.29-.27.45-.85.59-1.29.32z" />
+            </svg>
+            <span>Spotify</span>
+            <span class="spotify-dot hidden" id="spotify-connected-dot" title="Spotify Connected"></span>
+          </button>
+
           <button class="nav-item" data-view="settings" id="nav-settings">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="4" y1="21" x2="4" y2="14" />
@@ -104,7 +205,7 @@
           </button>
         </nav>
 
-        <div class="sidebar-section">
+        <div class="sidebar-section" id="sidebar-moods">
           <div class="sidebar-label">Quick Moods</div>
           <div class="mood-list" id="mood-list">
             <button class="mood-pill" data-query="lofi hip hop beats chill">Lo-Fi Chill</button>
@@ -159,7 +260,7 @@
               type="text"
               id="search-input"
               class="search-input"
-              placeholder="Search songs, artists, albums, or paste a YouTube link..."
+              placeholder="Search songs, artists, or paste a YouTube / Spotify link..."
               autocomplete="off"
               spellcheck="false"
             />
@@ -175,6 +276,7 @@
           <div class="mode-toggle" role="tablist" aria-label="Search filter">
             <button class="mode-btn active" data-mode="songs" id="mode-songs">Songs</button>
             <button class="mode-btn" data-mode="videos" id="mode-videos">Videos</button>
+            <button class="mode-btn" data-mode="spotify" id="mode-spotify">Spotify</button>
           </div>
 
           <button class="topbar-auth-btn" id="topbar-signin-btn" title="Optional: Sign in to YouTube Music">
@@ -228,6 +330,104 @@
 
           <!-- Playlists Grid (visible on YT Playlists view) -->
           <section id="playlist-grid" class="playlist-grid hidden" aria-label="YouTube Music playlists"></section>
+
+          <!-- Spotify Hub Section -->
+          <section id="spotify-section" class="spotify-section hidden" aria-label="Spotify Integration">
+            <!-- Direct Import Bar (Guest Mode — No Login Required) -->
+            <div class="spotify-import-card">
+              <div class="spotify-card-head">
+                <div class="spotify-badge-title">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="#1db954">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.58 14.42c-.18.3-.56.39-.86.21-2.36-1.44-5.32-1.77-8.82-.97-.34.08-.67-.13-.75-.47-.08-.34.13-.67.47-.75 3.83-.87 7.11-.5 9.75 1.12.3.18.39.56.21.86zm1.22-2.72c-.23.37-.71.49-1.08.26-2.7-1.66-6.81-2.14-10-1.17-.42.13-.86-.11-.99-.53-.13-.42.11-.86.53-.99 3.65-1.11 8.19-.57 11.28 1.34.37.23.49.71.26 1.09zm.11-2.83c-3.23-1.92-8.57-2.1-11.66-1.16-.5.15-1.02-.13-1.17-.62-.15-.5.13-1.02.62-1.17 3.55-1.08 9.45-.87 13.17 1.34.45.27.59.85.33 1.29-.27.45-.85.59-1.29.32z" />
+                  </svg>
+                  <div>
+                    <div class="spotify-card-title">Import Spotify Track, Album, Playlist, or Artist</div>
+                    <div class="spotify-card-sub">Works immediately in Guest Mode — plays full songs through Pulse with the 10-band EQ.</div>
+                  </div>
+                </div>
+              </div>
+              <form class="spotify-import-form" id="spotify-import-form">
+                <input
+                  type="text"
+                  id="spotify-import-input"
+                  class="spotify-text-input"
+                  placeholder="https://open.spotify.com/playlist/... or track / album / artist URL"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button type="submit" class="spotify-primary-btn">Import &amp; Load</button>
+              </form>
+            </div>
+
+            <!-- Optional Spotify Account Connection -->
+            <div class="spotify-account-card" id="spotify-account-card">
+              <!-- Disconnected State -->
+              <div id="spotify-disconnected-box">
+                <div class="spotify-acc-row">
+                  <div>
+                    <div class="spotify-acc-title">Connect Your Spotify Account <span class="optional-tag">Optional</span></div>
+                    <div class="spotify-acc-sub">Sync your Spotify playlists, Liked Songs, and search Spotify's catalog directly via official OAuth 2.0 PKCE.</div>
+                  </div>
+                  <button class="secondary-btn" id="spotify-toggle-setup-btn">Connect Spotify</button>
+                </div>
+
+                <div class="spotify-setup-drawer hidden" id="spotify-setup-drawer">
+                  <div class="spotify-steps">
+                    <div>1. Open the <button type="button" class="inline-link" id="spotify-dashboard-link">Spotify Developer Dashboard</button>, create an app, and add this Redirect URI:</div>
+                    <div class="redirect-uri-row">
+                      <code id="spotify-redirect-uri">http://127.0.0.1:43821/spotify-callback</code>
+                      <button type="button" class="secondary-btn small-btn" id="copy-redirect-btn">Copy</button>
+                    </div>
+                    <div>2. Paste your app's <strong>Client ID</strong> below (no Client Secret needed for PKCE):</div>
+                  </div>
+                  <form class="spotify-connect-form" id="spotify-connect-form">
+                    <input
+                      type="text"
+                      id="spotify-client-id-input"
+                      class="spotify-text-input"
+                      placeholder="Paste Spotify Client ID..."
+                      autocomplete="off"
+                      spellcheck="false"
+                    />
+                    <button type="submit" class="spotify-primary-btn">Sign in with Spotify</button>
+                  </form>
+                </div>
+              </div>
+
+              <!-- Connected State -->
+              <div id="spotify-connected-box" class="hidden">
+                <div class="spotify-acc-row">
+                  <div class="spotify-profile-left">
+                    <img id="spotify-user-avatar" class="spotify-user-avatar hidden" alt="" />
+                    <div>
+                      <div class="spotify-acc-title">
+                        <span id="spotify-user-name">Spotify Account</span>
+                        <span class="spotify-plan-pill" id="spotify-user-plan">Connected</span>
+                      </div>
+                      <div class="spotify-acc-sub" id="spotify-user-email">Synced with Spotify Web API</div>
+                    </div>
+                  </div>
+                  <div class="spotify-acc-actions">
+                    <button class="secondary-btn small-btn" id="spotify-refresh-btn">Refresh</button>
+                    <button class="secondary-btn small-btn" id="spotify-disconnect-btn">Disconnect</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Saved / Synced Spotify Playlists -->
+            <div id="spotify-library-area" class="spotify-library-area">
+              <div class="shelf-header-row hidden" id="spotify-account-playlists-header">
+                <h2 class="shelf-title">Your Spotify Account Playlists</h2>
+              </div>
+              <div id="spotify-account-playlists-grid" class="playlist-grid hidden"></div>
+
+              <div class="shelf-header-row hidden" id="spotify-saved-header">
+                <h2 class="shelf-title">Saved Spotify Imports</h2>
+              </div>
+              <div id="spotify-saved-grid" class="playlist-grid hidden"></div>
+            </div>
+          </section>
 
           <!-- Settings & Equalizer Section -->
           <section id="settings-section" class="settings-section hidden" aria-label="Settings and Equalizer">
@@ -373,7 +573,9 @@
                 </div>
 
                 <div class="about-hero-text">
-                  <h2 class="about-app-name">Pulse</h2>
+                  <h2 class="about-app-name pulse-dance-text" id="about-brand-text" aria-label="Pulse">
+                    <span>P</span><span>u</span><span>l</span><span>s</span><span>e</span>
+                  </h2>
                   <div class="about-version" id="about-version-line">Version 1.0.0 · Electron · YouTube Music</div>
                   <p class="about-tagline">A fast, modern YouTube Music desktop player with instant search, optional account sync, and a live 10-band equalizer.</p>
                   <div class="about-author">Created by Danny Rudd</div>
@@ -415,6 +617,7 @@
                 <div class="about-credits-list">
                   <div>Electron — Cross-platform desktop shell (MIT)</div>
                   <div>YouTube IFrame Player API — Official YouTube playback engine</div>
+                  <div>Spotify Web API (PKCE) &amp; oEmbed — Spotify library sync &amp; public imports</div>
                   <div>Web Audio API — Real-time 10-band biquad DSP equalizer &amp; limiter</div>
                   <div>yt-search — Fallback YouTube search provider (MIT)</div>
                 </div>

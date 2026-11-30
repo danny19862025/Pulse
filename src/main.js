@@ -15,14 +15,31 @@ const {
   getPlaylistTracks,
   signOut,
 } = require('./youtubeAuth');
+const {
+  parseSpotifyInput,
+  importSpotifyPublic,
+  importSpotifyAuthenticated,
+  generatePKCE,
+  buildAuthorizeUrl,
+  exchangeCodeForToken,
+  refreshAccessToken,
+  getSpotifyProfile,
+  getSpotifyUserPlaylists,
+  getSpotifyPlaylistTracks,
+  searchSpotifyCatalog,
+} = require('./spotify');
 
 // Allow seamless autoplay when clicking tracks or advancing queue
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
+const PREFERRED_PORT = 43821;
 let mainWindow = null;
 let authWindow = null;
+let spotifyAuthWindow = null;
+let pendingSpotifyAuth = null;
 let staticServer = null;
 let serverOrigin = '';
+const spotifyResolveCache = new Map();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -38,8 +55,33 @@ function startRendererServer() {
   const rendererDir = path.join(__dirname, 'renderer');
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
-      const urlPath = (req.url || '/').split('?')[0];
-      const safePath = path.normalize(urlPath === '/' ? '/index.html' : urlPath).replace(/^(\.\.[/\\])+/, '');
+      const fullUrl = new URL(req.url || '/', 'http://127.0.0.1');
+      const urlPath = fullUrl.pathname;
+
+      // Official Spotify PKCE OAuth callback endpoint
+      if (urlPath === '/spotify-callback') {
+        const code = fullUrl.searchParams.get('code');
+        const state = fullUrl.searchParams.get('state');
+        const error = fullUrl.searchParams.get('error');
+
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(
+          '<!doctype html><html><body style="background:#0b0b0f;color:#f4f4f7;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h2>' +
+            (error ? 'Spotify sign-in cancelled' : 'Connected to Pulse!') +
+            '</h2><p style="color:#a1a1b2">You can close this window.</p></div></body></html>'
+        );
+
+        if (pendingSpotifyAuth) {
+          const handler = pendingSpotifyAuth;
+          pendingSpotifyAuth = null;
+          handler({ code, state, error });
+        }
+        return;
+      }
+
+      const safePath = path
+        .normalize(urlPath === '/' ? '/index.html' : urlPath)
+        .replace(/^(\.\.[/\\])+/, '');
       const filePath = path.join(rendererDir, safePath);
 
       if (!filePath.startsWith(rendererDir)) {
@@ -63,13 +105,22 @@ function startRendererServer() {
       });
     });
 
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
+    const onListening = () => {
       const addr = server.address();
       serverOrigin = `http://127.0.0.1:${addr.port}`;
       staticServer = server;
       resolve(serverOrigin);
+    };
+
+    server.once('error', (err) => {
+      if (err.code === 'EADDRINUSE') {
+        server.listen(0, '127.0.0.1', onListening);
+      } else {
+        reject(err);
+      }
     });
+
+    server.listen(PREFERRED_PORT, '127.0.0.1', onListening);
   });
 }
 
@@ -252,9 +303,310 @@ async function createWindow() {
   await mainWindow.loadURL(origin);
 }
 
+function getSpotifyAuthFilePath() {
+  return path.join(app.getPath('userData'), 'spotify-auth.json');
+}
+
+function loadSpotifyAuth() {
+  try {
+    const file = getSpotifyAuthFilePath();
+    if (fs.existsSync(file)) {
+      return JSON.parse(fs.readFileSync(file, 'utf-8'));
+    }
+  } catch (err) {
+    console.warn('Could not load Spotify auth:', err.message);
+  }
+  return null;
+}
+
+function saveSpotifyAuth(data) {
+  try {
+    const file = getSpotifyAuthFilePath();
+    if (!data) {
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+      return true;
+    }
+    fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf-8');
+    return true;
+  } catch (err) {
+    console.warn('Could not save Spotify auth:', err.message);
+    return false;
+  }
+}
+
+function getSpotifyRedirectUri() {
+  return `${serverOrigin || `http://127.0.0.1:${PREFERRED_PORT}`}/spotify-callback`;
+}
+
+async function getValidSpotifyToken() {
+  const saved = loadSpotifyAuth();
+  if (!saved || !saved.accessToken || !saved.clientId) return null;
+
+  if (saved.expiresAt && Date.now() < saved.expiresAt) {
+    return saved.accessToken;
+  }
+
+  if (!saved.refreshToken) return null;
+
+  try {
+    const refreshed = await refreshAccessToken(saved.clientId, saved.refreshToken);
+    const updated = { ...saved, ...refreshed };
+    saveSpotifyAuth(updated);
+    return updated.accessToken;
+  } catch (err) {
+    console.warn('Spotify token refresh failed:', err.message);
+    return null;
+  }
+}
+
+function openSpotifySignIn(clientId) {
+  const cleanId = (clientId || '').trim();
+  if (!cleanId) {
+    return Promise.reject(new Error('Please enter your Spotify Client ID first.'));
+  }
+
+  return new Promise((resolve, reject) => {
+    if (spotifyAuthWindow && !spotifyAuthWindow.isDestroyed()) {
+      spotifyAuthWindow.focus();
+      resolve({ connected: false, busy: true });
+      return;
+    }
+
+    const redirectUri = getSpotifyRedirectUri();
+    const { verifier, challenge, state } = generatePKCE();
+    const authUrl = buildAuthorizeUrl(cleanId, redirectUri, challenge, state);
+
+    let settled = false;
+    const finish = (err, val) => {
+      if (settled) return;
+      settled = true;
+      pendingSpotifyAuth = null;
+      if (spotifyAuthWindow && !spotifyAuthWindow.isDestroyed()) {
+        spotifyAuthWindow.close();
+      }
+      if (err) reject(err);
+      else resolve(val);
+    };
+
+    pendingSpotifyAuth = async ({ code, state: returnedState, error }) => {
+      if (error) {
+        finish(null, { connected: false, cancelled: true });
+        return;
+      }
+      if (!code || returnedState !== state) {
+        finish(new Error('Spotify authorization state mismatch. Please try again.'));
+        return;
+      }
+      try {
+        const tokens = await exchangeCodeForToken(cleanId, redirectUri, code, verifier);
+        const user = await getSpotifyProfile(tokens.accessToken);
+        saveSpotifyAuth({ clientId: cleanId, ...tokens, user });
+        finish(null, {
+          connected: true,
+          clientId: cleanId,
+          redirectUri,
+          user,
+        });
+      } catch (err) {
+        finish(err);
+      }
+    };
+
+    spotifyAuthWindow = new BrowserWindow({
+      width: 500,
+      height: 680,
+      parent: mainWindow || undefined,
+      title: 'Sign in with Spotify',
+      backgroundColor: '#121212',
+      autoHideMenuBar: true,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+
+    spotifyAuthWindow.on('closed', () => {
+      spotifyAuthWindow = null;
+      if (!settled) {
+        finish(null, { connected: false, cancelled: true });
+      }
+    });
+
+    spotifyAuthWindow.loadURL(authUrl, { userAgent: CHROME_UA });
+  });
+}
+
+async function resolveSpotifyTrackToYT(track) {
+  if (!track) throw new Error('Missing track');
+  if (track.videoId) return track;
+
+  const cacheKey = track.spotifyId || `${track.title}::${track.artist}`.toLowerCase();
+  if (spotifyResolveCache.has(cacheKey)) {
+    const cached = spotifyResolveCache.get(cacheKey);
+    return { ...track, ...cached };
+  }
+
+  const authHeaders = await getAuthHeaders(session.defaultSession);
+  const query = `${track.title} ${track.artist}`.trim();
+  const candidates = await searchTracks(query, 'songs', authHeaders);
+  if (!candidates || candidates.length === 0) {
+    throw new Error(`Could not find playable audio for "${track.title}"`);
+  }
+
+  const targetTitle = (track.title || '').toLowerCase();
+  const targetArtist = (track.artist || '').toLowerCase().split(',')[0].trim();
+  const targetDur = Number(track.durationSeconds) || 0;
+
+  let best = candidates[0];
+  let bestScore = -Infinity;
+
+  for (const c of candidates.slice(0, 8)) {
+    let score = 0;
+    const cTitle = (c.title || '').toLowerCase();
+    const cArtist = (c.artist || '').toLowerCase();
+
+    if (cTitle === targetTitle) score += 40;
+    else if (cTitle.includes(targetTitle) || targetTitle.includes(cTitle)) score += 22;
+
+    if (targetArtist && cArtist.includes(targetArtist)) score += 25;
+
+    if (targetDur > 0 && c.durationSeconds > 0) {
+      const diff = Math.abs(c.durationSeconds - targetDur);
+      if (diff <= 5) score += 35;
+      else if (diff <= 15) score += 22;
+      else if (diff <= 30) score += 8;
+      else if (diff > 90) score -= 25;
+    }
+
+    if (/\b(live|remix|cover|karaoke|slowed|reverb|8d)\b/i.test(cTitle) && !/\b(live|remix|cover|karaoke|slowed|reverb|8d)\b/i.test(targetTitle)) {
+      score -= 18;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+
+  const resolved = {
+    videoId: best.videoId,
+    duration: track.duration && track.duration !== '0:00' ? track.duration : best.duration,
+    durationSeconds: track.durationSeconds || best.durationSeconds,
+    thumbnail: track.thumbnail || best.thumbnail,
+  };
+  spotifyResolveCache.set(cacheKey, resolved);
+  return { ...track, ...resolved };
+}
+
 ipcMain.handle('yt:search', async (_event, query, mode) => {
+  // Automatically handle pasted Spotify URLs right inside the main search bar
+  const spParsed = parseSpotifyInput(query);
+  if (spParsed) {
+    const token = await getValidSpotifyToken();
+    const imported = token
+      ? await importSpotifyAuthenticated(token, spParsed).catch(() => importSpotifyPublic(spParsed))
+      : await importSpotifyPublic(spParsed);
+    return imported.tracks;
+  }
+
   const authHeaders = await getAuthHeaders(session.defaultSession);
   return searchTracks(query, mode, authHeaders);
+});
+
+ipcMain.handle('spotify:status', async () => {
+  const saved = loadSpotifyAuth();
+  const redirectUri = getSpotifyRedirectUri();
+  const token = await getValidSpotifyToken();
+  if (!token) {
+    return {
+      connected: false,
+      clientId: (saved && saved.clientId) || '',
+      redirectUri,
+    };
+  }
+  try {
+    const user = (saved && saved.user) || (await getSpotifyProfile(token));
+    return {
+      connected: true,
+      clientId: saved.clientId,
+      redirectUri,
+      user,
+    };
+  } catch {
+    return {
+      connected: false,
+      clientId: (saved && saved.clientId) || '',
+      redirectUri,
+    };
+  }
+});
+
+ipcMain.handle('spotify:connect', async (_event, clientId) => {
+  return openSpotifySignIn(clientId);
+});
+
+ipcMain.handle('spotify:disconnect', async () => {
+  const saved = loadSpotifyAuth();
+  if (saved && saved.clientId) {
+    // Keep clientId so reconnecting later is one click, clear tokens & profile
+    saveSpotifyAuth({ clientId: saved.clientId });
+  } else {
+    saveSpotifyAuth(null);
+  }
+  return {
+    connected: false,
+    clientId: (saved && saved.clientId) || '',
+    redirectUri: getSpotifyRedirectUri(),
+  };
+});
+
+ipcMain.handle('spotify:import', async (_event, input) => {
+  const parsed = parseSpotifyInput(input);
+  if (!parsed) {
+    throw new Error('Paste a valid Spotify track, album, playlist, or artist URL.');
+  }
+  const token = await getValidSpotifyToken();
+  if (token) {
+    try {
+      return await importSpotifyAuthenticated(token, parsed);
+    } catch (err) {
+      console.warn('Authenticated Spotify import failed, falling back to public embed:', err.message);
+    }
+  }
+  return importSpotifyPublic(parsed);
+});
+
+ipcMain.handle('spotify:playlists', async () => {
+  const token = await getValidSpotifyToken();
+  if (!token) throw new Error('Spotify account not connected');
+  return getSpotifyUserPlaylists(token);
+});
+
+ipcMain.handle('spotify:playlistTracks', async (_event, playlistId) => {
+  const token = await getValidSpotifyToken();
+  if (!token) throw new Error('Spotify account not connected');
+  return getSpotifyPlaylistTracks(token, playlistId);
+});
+
+ipcMain.handle('spotify:search', async (_event, query) => {
+  const spParsed = parseSpotifyInput(query);
+  if (spParsed) {
+    const token = await getValidSpotifyToken();
+    const imported = token
+      ? await importSpotifyAuthenticated(token, spParsed).catch(() => importSpotifyPublic(spParsed))
+      : await importSpotifyPublic(spParsed);
+    return imported.tracks;
+  }
+  const token = await getValidSpotifyToken();
+  if (!token) {
+    throw new Error('Connect your Spotify account to search Spotify directly, or paste any Spotify URL.');
+  }
+  return searchSpotifyCatalog(token, query);
+});
+
+ipcMain.handle('spotify:resolveTrack', async (_event, track) => {
+  return resolveSpotifyTrackToYT(track);
 });
 
 ipcMain.handle('yt:related', async (_event, videoId, fallbackQuery) => {
