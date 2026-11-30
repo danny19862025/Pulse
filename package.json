@@ -1,7 +1,7 @@
 {
   "name": "pulse",
   "productName": "Pulse",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Pulse — Multi-platform desktop music player for YouTube Music, Spotify, Apple Music, and SoundCloud",
   "main": "src/main.js",
   "scripts": {

@@ -2752,7 +2752,7 @@ function bindEvents() {
 
   // About buttons
   els.aboutGithubBtn.addEventListener('click', () => {
-    window.ytMusicAPI.openExternal('https://github.com/danny19862025');
+    window.ytMusicAPI.openExternal('https://github.com/danny19862025/Pulse');
   });
 
   els.aboutCoffeeBtn.addEventListener('click', () => {
