@@ -51,6 +51,11 @@ const state = {
   },
   savedSpotifyCollections: [],
   activeSpotifyCollection: null,
+  appleCharts: [],
+  savedAppleCollections: [],
+  activeAppleCollection: null,
+  savedScCollections: [],
+  activeScCollection: null,
   eq: {
     enabled: false,
     preset: 'Flat',
@@ -79,6 +84,8 @@ const els = {
   switchPlatformBtn: document.getElementById('switch-platform-btn'),
   chooseYtmBtn: document.getElementById('choose-ytm-btn'),
   chooseSpotifyBtn: document.getElementById('choose-spotify-btn'),
+  chooseAppleBtn: document.getElementById('choose-apple-btn'),
+  chooseScBtn: document.getElementById('choose-sc-btn'),
   homeEqBtn: document.getElementById('home-eq-btn'),
   homeAboutBtn: document.getElementById('home-about-btn'),
   homeYtmStatus: document.getElementById('home-ytm-status'),
@@ -89,6 +96,20 @@ const els = {
   modeSongs: document.getElementById('mode-songs'),
   modeVideos: document.getElementById('mode-videos'),
   modeSpotify: document.getElementById('mode-spotify'),
+  modeApple: document.getElementById('mode-apple'),
+  modeSoundcloud: document.getElementById('mode-soundcloud'),
+  appleSection: document.getElementById('apple-section'),
+  appleImportForm: document.getElementById('apple-import-form'),
+  appleImportInput: document.getElementById('apple-import-input'),
+  appleSavedHeader: document.getElementById('apple-saved-header'),
+  appleSavedGrid: document.getElementById('apple-saved-grid'),
+  appleChartsHeader: document.getElementById('apple-charts-header'),
+  appleRefreshChartsBtn: document.getElementById('apple-refresh-charts-btn'),
+  scSection: document.getElementById('soundcloud-section'),
+  scImportForm: document.getElementById('sc-import-form'),
+  scImportInput: document.getElementById('sc-import-input'),
+  scSavedHeader: document.getElementById('sc-saved-header'),
+  scSavedGrid: document.getElementById('sc-saved-grid'),
   spotifyConnectedDot: document.getElementById('spotify-connected-dot'),
   spotifySection: document.getElementById('spotify-section'),
   spotifyImportForm: document.getElementById('spotify-import-form'),
@@ -233,6 +254,8 @@ function showToast(message) {
 function getTrackKey(track) {
   if (!track) return '';
   if (track.spotifyId) return `sp:${track.spotifyId}`;
+  if (track.appleId) return `am:${track.appleId}`;
+  if (track.scId) return `sc:${track.scId}`;
   return track.videoId || '';
 }
 
@@ -249,6 +272,8 @@ function scheduleSave() {
       videoMode: state.videoMode,
       eq: state.eq,
       savedSpotifyCollections: state.savedSpotifyCollections.slice(0, 50),
+      savedAppleCollections: state.savedAppleCollections.slice(0, 50),
+      savedScCollections: state.savedScCollections.slice(0, 50),
     });
   }, 400);
 }
@@ -313,10 +338,15 @@ function updateBarLikeState() {
   els.barLikeBtn.disabled = !track;
   els.openYtBtn.disabled = !track;
   if (track) {
-    els.openYtBtn.title =
-      track.source === 'spotify' && track.spotifyUrl
-        ? 'Open on Spotify'
-        : 'Open on YouTube Music';
+    if (track.source === 'spotify' && track.spotifyUrl) {
+      els.openYtBtn.title = 'Open on Spotify';
+    } else if (track.source === 'apple' && track.appleUrl) {
+      els.openYtBtn.title = 'Open on Apple Music';
+    } else if (track.source === 'soundcloud' && track.scUrl) {
+      els.openYtBtn.title = 'Open on SoundCloud';
+    } else {
+      els.openYtBtn.title = 'Open on YouTube Music';
+    }
   }
   if (track && isLiked(track)) {
     els.barLikeBtn.classList.add('liked');
@@ -533,10 +563,13 @@ async function loadAndPlayTrack(track, opts = {}) {
   renderQueue();
   renderTrackPlayingHighlights();
 
-  // Resolve Spotify tracks on-the-fly to full-length playable audio
-  if (!track.videoId && track.source === 'spotify') {
+  // Resolve Spotify, Apple Music, or SoundCloud tracks on-the-fly to full-length playable audio
+  if (
+    !track.videoId &&
+    (track.source === 'spotify' || track.source === 'apple' || track.source === 'soundcloud')
+  ) {
     try {
-      const resolved = await window.ytMusicAPI.spotifyResolveTrack(track);
+      const resolved = await window.ytMusicAPI.resolveTrack(track);
       if (seq !== loadSequenceId) return; // User switched track before resolve finished
       Object.assign(track, resolved);
       if (state.queueIndex >= 0 && state.queue[state.queueIndex]) {
@@ -578,15 +611,23 @@ async function loadAndPlayTrack(track, opts = {}) {
     pendingVideoId = track.videoId;
   }
 
-  // Pre-resolve the next queued Spotify track in background for smooth transitions
-  prefetchNextSpotifyTrack();
+  // Pre-resolve the next queued external track in background for smooth transitions
+  prefetchNextExternalTrack();
 }
 
-function prefetchNextSpotifyTrack() {
+function prefetchNextExternalTrack() {
   const nextTrack = state.queue[state.queueIndex + 1];
-  if (!nextTrack || nextTrack.videoId || nextTrack.source !== 'spotify') return;
+  if (
+    !nextTrack ||
+    nextTrack.videoId ||
+    (nextTrack.source !== 'spotify' &&
+      nextTrack.source !== 'apple' &&
+      nextTrack.source !== 'soundcloud')
+  ) {
+    return;
+  }
   window.ytMusicAPI
-    .spotifyResolveTrack(nextTrack)
+    .resolveTrack(nextTrack)
     .then((resolved) => {
       if (resolved && resolved.videoId) {
         Object.assign(nextTrack, resolved);
@@ -742,28 +783,48 @@ async function performSearch(query, { autoPlayFirst = false } = {}) {
   els.welcomeSection.classList.add('hidden');
   els.playlistGrid.classList.add('hidden');
   els.spotifySection.classList.add('hidden');
+  els.appleSection.classList.add('hidden');
+  els.scSection.classList.add('hidden');
   els.settingsSection.classList.add('hidden');
   els.viewTitle.textContent = `Results for "${q}"`;
+
   const isSpotifyUrl = /open\.spotify\.com\/|spotify:(track|album|playlist|artist):/i.test(q);
+  const isAppleUrl = /music\.apple\.com\/|itunes\.apple\.com\//i.test(q);
+  const isScUrl = /(?:www\.|m\.|on\.)?soundcloud\.com\//i.test(q);
+
   els.viewSubtitle.textContent = isSpotifyUrl
-    ? 'Spotify Import · Resolving full-length playback'
-    : state.searchMode === 'spotify'
-      ? 'Spotify Catalog · Full-song playback via Pulse'
-      : state.searchMode === 'songs'
-        ? 'YouTube Music · Songs'
-        : 'YouTube · Videos';
+    ? 'Spotify Import · Full-length playback via Pulse'
+    : isAppleUrl
+      ? 'Apple Music Import · Full-length playback via Pulse'
+      : isScUrl
+        ? 'SoundCloud Import · Full-length playback via Pulse'
+        : state.searchMode === 'apple'
+          ? 'Apple Music Catalog · Full-song playback via Pulse'
+          : state.searchMode === 'soundcloud'
+            ? 'SoundCloud · Full-song playback via Pulse'
+            : state.searchMode === 'spotify'
+              ? 'Spotify Catalog · Full-song playback via Pulse'
+              : state.searchMode === 'songs'
+                ? 'YouTube Music · Songs'
+                : 'YouTube · Videos';
   els.viewActions.innerHTML = '';
   els.trackList.innerHTML = '';
 
   showBanner(
     `<span class="spinner"></span><span>${
-      isSpotifyUrl ? 'Importing Spotify link...' : `Searching for "${escapeHtml(q)}"...`
+      isSpotifyUrl || isAppleUrl || isScUrl
+        ? 'Importing link...'
+        : `Searching for "${escapeHtml(q)}"...`
     }</span>`
   );
 
   try {
     let results = [];
-    if (state.searchMode === 'spotify' && !isSpotifyUrl) {
+    if (state.searchMode === 'apple' || isAppleUrl) {
+      results = await window.ytMusicAPI.appleSearch(q);
+    } else if (state.searchMode === 'soundcloud' || isScUrl) {
+      results = await window.ytMusicAPI.scSearch(q);
+    } else if (state.searchMode === 'spotify' && !isSpotifyUrl) {
       if (state.spotify.connected) {
         results = await window.ytMusicAPI.spotifySearch(q);
       } else {
@@ -777,21 +838,25 @@ async function performSearch(query, { autoPlayFirst = false } = {}) {
     hideBanner();
 
     if (state.searchResults.length === 0) {
-      showBanner('No tracks found. Try a different search term or paste a YouTube / Spotify link.');
+      showBanner('No tracks found. Try a different search term or paste a direct link.');
       return;
     }
 
-    const isSpotifyRes = state.searchResults[0].source === 'spotify';
-    els.viewSubtitle.textContent = `${state.searchResults.length} ${
-      isSpotifyRes ? 'Spotify tracks' : state.searchMode === 'videos' ? 'videos' : 'songs'
-    } found · Click any track to play immediately`;
+    const src = state.searchResults[0].source;
+    const labelMap = {
+      spotify: 'Spotify tracks',
+      apple: 'Apple Music tracks',
+      soundcloud: 'SoundCloud tracks',
+    };
+    const label = labelMap[src] || (state.searchMode === 'videos' ? 'videos' : 'songs');
+    els.viewSubtitle.textContent = `${state.searchResults.length} ${label} found · Click any track to play immediately`;
 
     renderTrackList(state.searchResults);
 
     if (
       autoPlayFirst ||
-      state.searchResults[0].source === 'direct' ||
-      (isSpotifyUrl && state.searchResults.length === 1)
+      src === 'direct' ||
+      ((isSpotifyUrl || isAppleUrl || isScUrl) && state.searchResults.length === 1)
     ) {
       playTrackFromList(state.searchResults, 0);
     }
@@ -1041,24 +1106,40 @@ function selectPlatform(platform, initialView = null) {
   els.appShell.dataset.platform = platform;
   els.platformHome.classList.add('hidden');
 
+  // Reset active mode buttons
+  [els.modeSongs, els.modeVideos, els.modeSpotify, els.modeApple, els.modeSoundcloud].forEach(
+    (b) => b.classList.remove('active')
+  );
+
   if (platform === 'spotify') {
     els.sidebarPlatformSub.textContent = 'Spotify';
     state.searchMode = 'spotify';
     els.searchInput.placeholder = 'Search Spotify or paste a Spotify track / album / playlist link...';
-    els.modeSongs.classList.remove('active');
-    els.modeVideos.classList.remove('active');
     els.modeSpotify.classList.add('active');
     state.activeSpotifyCollection = null;
     switchView(initialView || 'spotify');
+  } else if (platform === 'apple') {
+    els.sidebarPlatformSub.textContent = 'Apple Music';
+    state.searchMode = 'apple';
+    els.searchInput.placeholder = 'Search Apple Music catalog or paste a music.apple.com link...';
+    els.modeApple.classList.add('active');
+    state.activeAppleCollection = null;
+    switchView(initialView || 'apple');
+  } else if (platform === 'soundcloud') {
+    els.sidebarPlatformSub.textContent = 'SoundCloud';
+    state.searchMode = 'soundcloud';
+    els.searchInput.placeholder = 'Search SoundCloud tracks & remixes or paste a soundcloud.com link...';
+    els.modeSoundcloud.classList.add('active');
+    state.activeScCollection = null;
+    switchView(initialView || 'soundcloud');
   } else {
     els.sidebarPlatformSub.textContent = 'YouTube Music';
-    if (state.searchMode === 'spotify') {
+    if (state.searchMode !== 'songs' && state.searchMode !== 'videos') {
       state.searchMode = 'songs';
     }
     els.searchInput.placeholder = 'Search YouTube Music songs, artists, or paste a YouTube link...';
     els.modeSongs.classList.toggle('active', state.searchMode === 'songs');
     els.modeVideos.classList.toggle('active', state.searchMode === 'videos');
-    els.modeSpotify.classList.remove('active');
     switchView(initialView || 'discover');
     if (!initialView || initialView === 'discover') {
       els.searchInput.focus();
@@ -1622,15 +1703,362 @@ async function handleSpotifyDisconnect() {
   }
 }
 
+/* ==================== Apple Music Hub & Top Charts ==================== */
+async function loadAppleMusicView(forceRefreshCharts = false) {
+  els.welcomeSection.classList.add('hidden');
+  els.playlistGrid.classList.add('hidden');
+  els.spotifySection.classList.add('hidden');
+  els.scSection.classList.add('hidden');
+  els.settingsSection.classList.add('hidden');
+  hideBanner();
+
+  if (state.activeAppleCollection) {
+    renderOpenedAppleCollection();
+    return;
+  }
+
+  els.appleSection.classList.remove('hidden');
+  els.viewTitle.textContent = 'Apple Music';
+  els.viewSubtitle.textContent = 'Search Apple Music catalog, browse Top 25 Charts, or import any Apple Music link.';
+  els.viewActions.innerHTML = '';
+
+  renderSavedAppleImports();
+
+  if (state.appleCharts.length > 0 && !forceRefreshCharts) {
+    renderTrackList(state.appleCharts);
+    return;
+  }
+
+  els.trackList.innerHTML = '';
+  showBanner('<span class="spinner"></span><span>Loading Apple Music Top 25 Charts...</span>');
+  try {
+    state.appleCharts = await window.ytMusicAPI.appleCharts();
+    hideBanner();
+    if (state.appleCharts.length > 0) {
+      renderTrackList(state.appleCharts);
+    } else {
+      showBanner('Search above to explore Apple Music tracks.');
+    }
+  } catch (err) {
+    showBanner(escapeHtml(err.message || 'Could not load Apple Music charts.'), true);
+  }
+}
+
+function renderSavedAppleImports() {
+  const saved = state.savedAppleCollections || [];
+  if (saved.length === 0) {
+    els.appleSavedHeader.classList.add('hidden');
+    els.appleSavedGrid.classList.add('hidden');
+    return;
+  }
+  els.appleSavedHeader.classList.remove('hidden');
+  els.appleSavedGrid.classList.remove('hidden');
+  els.appleSavedGrid.innerHTML = saved
+    .map(
+      (col, idx) => `
+      <div class="playlist-card" data-am-saved-idx="${idx}">
+        <div class="playlist-card-head">
+          <div class="playlist-cover apple-cover">
+            ${
+              col.entity.thumbnail
+                ? `<img src="${escapeHtml(col.entity.thumbnail)}" alt="" loading="lazy" />`
+                : `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`
+            }
+          </div>
+          <button class="playlist-delete-btn" data-am-del-idx="${idx}" title="Remove saved Apple Music import" aria-label="Remove">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <div class="playlist-title">${escapeHtml(col.entity.title)}</div>
+        <div class="playlist-sub">${escapeHtml(col.entity.subtitle || `${col.tracks.length} tracks`)}</div>
+      </div>
+    `
+    )
+    .join('');
+
+  els.appleSavedGrid.querySelectorAll('[data-am-saved-idx]').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.playlist-delete-btn')) return;
+      const idx = Number(card.dataset.amSavedIdx);
+      state.activeAppleCollection = { ...saved[idx], isSaved: true };
+      renderOpenedAppleCollection();
+    });
+  });
+
+  els.appleSavedGrid.querySelectorAll('[data-am-del-idx]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = Number(btn.dataset.amDelIdx);
+      state.savedAppleCollections.splice(idx, 1);
+      scheduleSave();
+      renderSavedAppleImports();
+      showToast('Removed saved Apple Music import');
+    });
+  });
+}
+
+async function handleAppleImport(input) {
+  const val = (input || '').trim();
+  if (!val) return;
+  els.appleSection.classList.add('hidden');
+  els.trackList.innerHTML = '';
+  els.viewTitle.textContent = 'Importing from Apple Music...';
+  els.viewSubtitle.textContent = 'Fetching album / playlist metadata';
+  els.viewActions.innerHTML = `<button class="secondary-btn" id="back-am-btn">← Back</button>`;
+  document.getElementById('back-am-btn').addEventListener('click', () => {
+    state.activeAppleCollection = null;
+    loadAppleMusicView(false);
+  });
+  showBanner('<span class="spinner"></span><span>Reading Apple Music link...</span>');
+
+  try {
+    const imported = await window.ytMusicAPI.appleImport(val);
+    hideBanner();
+    els.appleImportInput.value = '';
+    const alreadySaved = state.savedAppleCollections.some(
+      (c) => c.entity.id === imported.entity.id
+    );
+    state.activeAppleCollection = {
+      entity: imported.entity,
+      tracks: imported.tracks,
+      isSaved: alreadySaved,
+    };
+    renderOpenedAppleCollection();
+    if (imported.tracks.length === 1) {
+      playTrackFromList(imported.tracks, 0);
+    }
+  } catch (err) {
+    hideBanner();
+    els.appleSection.classList.remove('hidden');
+    showBanner(escapeHtml(err.message || 'Could not import Apple Music link.'), true);
+  }
+}
+
+function renderOpenedAppleCollection() {
+  const col = state.activeAppleCollection;
+  if (!col) return;
+  els.appleSection.classList.add('hidden');
+  hideBanner();
+
+  els.viewTitle.textContent = col.entity.title;
+  els.viewSubtitle.textContent = `${col.tracks.length} Apple Music ${
+    col.tracks.length === 1 ? 'track' : 'tracks'
+  } · Click any song to play full audio with Pulse EQ`;
+
+  const canSave = !col.isSaved && col.tracks.length > 0;
+  els.viewActions.innerHTML = `
+    <button class="secondary-btn" id="back-am-btn">← Back</button>
+    ${canSave ? '<button class="secondary-btn" id="save-am-col-btn">Save to Library</button>' : ''}
+    ${col.tracks.length > 0 ? '<button class="apple-primary-btn" id="play-all-am-btn">Play All</button>' : ''}
+  `;
+
+  document.getElementById('back-am-btn').addEventListener('click', () => {
+    state.activeAppleCollection = null;
+    loadAppleMusicView(false);
+  });
+
+  const saveBtn = document.getElementById('save-am-col-btn');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', () => {
+      state.savedAppleCollections.unshift({ entity: col.entity, tracks: col.tracks });
+      col.isSaved = true;
+      scheduleSave();
+      renderOpenedAppleCollection();
+      showToast(`Saved "${col.entity.title}" to Apple Music Imports`);
+    });
+  }
+
+  const playAllBtn = document.getElementById('play-all-am-btn');
+  if (playAllBtn) {
+    playAllBtn.addEventListener('click', () => playTrackFromList(col.tracks, 0));
+  }
+
+  renderTrackList(col.tracks);
+}
+
+/* ==================== SoundCloud Hub & Importer ==================== */
+function loadSoundCloudView() {
+  els.welcomeSection.classList.add('hidden');
+  els.playlistGrid.classList.add('hidden');
+  els.spotifySection.classList.add('hidden');
+  els.appleSection.classList.add('hidden');
+  els.settingsSection.classList.add('hidden');
+  hideBanner();
+
+  if (state.activeScCollection) {
+    renderOpenedScCollection();
+    return;
+  }
+
+  els.scSection.classList.remove('hidden');
+  els.trackList.innerHTML = '';
+  els.viewTitle.textContent = 'SoundCloud';
+  els.viewSubtitle.textContent =
+    'Search SoundCloud tracks & remixes above, pick a vibe below, or paste any soundcloud.com link.';
+  els.viewActions.innerHTML = '';
+
+  renderSavedScImports();
+}
+
+function renderSavedScImports() {
+  const saved = state.savedScCollections || [];
+  if (saved.length === 0) {
+    els.scSavedHeader.classList.add('hidden');
+    els.scSavedGrid.classList.add('hidden');
+    return;
+  }
+  els.scSavedHeader.classList.remove('hidden');
+  els.scSavedGrid.classList.remove('hidden');
+  els.scSavedGrid.innerHTML = saved
+    .map(
+      (col, idx) => `
+      <div class="playlist-card" data-sc-saved-idx="${idx}">
+        <div class="playlist-card-head">
+          <div class="playlist-cover sc-cover">
+            ${
+              col.entity.thumbnail
+                ? `<img src="${escapeHtml(col.entity.thumbnail)}" alt="" loading="lazy" />`
+                : `<svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M12.5 17.5h6.2a2.8 2.8 0 0 0 .3-5.58 4.4 4.4 0 0 0-8.46-1.14.9.9 0 0 0-.24.62v5.2a.9.9 0 0 0 .9.9h1.3z"/></svg>`
+            }
+          </div>
+          <button class="playlist-delete-btn" data-sc-del-idx="${idx}" title="Remove saved SoundCloud import" aria-label="Remove">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <div class="playlist-title">${escapeHtml(col.entity.title)}</div>
+        <div class="playlist-sub">${escapeHtml(col.entity.subtitle || `${col.tracks.length} tracks`)}</div>
+      </div>
+    `
+    )
+    .join('');
+
+  els.scSavedGrid.querySelectorAll('[data-sc-saved-idx]').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.playlist-delete-btn')) return;
+      const idx = Number(card.dataset.scSavedIdx);
+      state.activeScCollection = { ...saved[idx], isSaved: true };
+      renderOpenedScCollection();
+    });
+  });
+
+  els.scSavedGrid.querySelectorAll('[data-sc-del-idx]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = Number(btn.dataset.scDelIdx);
+      state.savedScCollections.splice(idx, 1);
+      scheduleSave();
+      renderSavedScImports();
+      showToast('Removed saved SoundCloud import');
+    });
+  });
+}
+
+async function handleScImport(input) {
+  const val = (input || '').trim();
+  if (!val) return;
+  els.scSection.classList.add('hidden');
+  els.trackList.innerHTML = '';
+  els.viewTitle.textContent = 'Importing from SoundCloud...';
+  els.viewSubtitle.textContent = 'Fetching SoundCloud track / set metadata';
+  els.viewActions.innerHTML = `<button class="secondary-btn" id="back-sc-btn">← Back</button>`;
+  document.getElementById('back-sc-btn').addEventListener('click', () => {
+    state.activeScCollection = null;
+    loadSoundCloudView();
+  });
+  showBanner('<span class="spinner"></span><span>Reading SoundCloud link...</span>');
+
+  try {
+    const imported = await window.ytMusicAPI.scImport(val);
+    hideBanner();
+    els.scImportInput.value = '';
+    const alreadySaved = state.savedScCollections.some(
+      (c) => c.entity.id === imported.entity.id
+    );
+    state.activeScCollection = {
+      entity: imported.entity,
+      tracks: imported.tracks,
+      isSaved: alreadySaved,
+    };
+    renderOpenedScCollection();
+    if (imported.tracks.length === 1) {
+      playTrackFromList(imported.tracks, 0);
+    }
+  } catch (err) {
+    hideBanner();
+    els.scSection.classList.remove('hidden');
+    showBanner(escapeHtml(err.message || 'Could not import SoundCloud link.'), true);
+  }
+}
+
+function renderOpenedScCollection() {
+  const col = state.activeScCollection;
+  if (!col) return;
+  els.scSection.classList.add('hidden');
+  hideBanner();
+
+  els.viewTitle.textContent = col.entity.title;
+  els.viewSubtitle.textContent = `${col.tracks.length} SoundCloud ${
+    col.tracks.length === 1 ? 'track' : 'tracks'
+  } · Click any song to play full audio with Pulse EQ`;
+
+  const canSave = !col.isSaved && col.tracks.length > 0;
+  els.viewActions.innerHTML = `
+    <button class="secondary-btn" id="back-sc-btn">← Back</button>
+    ${canSave ? '<button class="secondary-btn" id="save-sc-col-btn">Save to Library</button>' : ''}
+    ${col.tracks.length > 0 ? '<button class="sc-primary-btn" id="play-all-sc-btn">Play All</button>' : ''}
+  `;
+
+  document.getElementById('back-sc-btn').addEventListener('click', () => {
+    state.activeScCollection = null;
+    loadSoundCloudView();
+  });
+
+  const saveBtn = document.getElementById('save-sc-col-btn');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', () => {
+      state.savedScCollections.unshift({ entity: col.entity, tracks: col.tracks });
+      col.isSaved = true;
+      scheduleSave();
+      renderOpenedScCollection();
+      showToast(`Saved "${col.entity.title}" to SoundCloud Imports`);
+    });
+  }
+
+  const playAllBtn = document.getElementById('play-all-sc-btn');
+  if (playAllBtn) {
+    playAllBtn.addEventListener('click', () => playTrackFromList(col.tracks, 0));
+  }
+
+  renderTrackList(col.tracks);
+}
+
 function renderCurrentView() {
   hideBanner();
   els.viewActions.innerHTML = '';
   els.playlistGrid.classList.add('hidden');
   els.spotifySection.classList.add('hidden');
+  els.appleSection.classList.add('hidden');
+  els.scSection.classList.add('hidden');
   els.settingsSection.classList.add('hidden');
 
   if (state.view === 'spotify') {
     loadSpotifyView(false);
+    return;
+  }
+
+  if (state.view === 'apple') {
+    loadAppleMusicView(false);
+    return;
+  }
+
+  if (state.view === 'soundcloud') {
+    loadSoundCloudView();
     return;
   }
 
@@ -1736,8 +2164,14 @@ function renderTrackList(tracks) {
       const isCurrent = Boolean(activeKey && key === activeKey);
       const liked = isLiked(track);
       const sub = track.album ? `${track.artist} · ${track.album}` : track.artist;
-      const spotifyBadge =
-        track.source === 'spotify' ? '<span class="source-pill-spotify">Spotify</span>' : '';
+      const sourceBadge =
+        track.source === 'spotify'
+          ? '<span class="source-pill-spotify">Spotify</span>'
+          : track.source === 'apple'
+            ? '<span class="source-pill-apple">Apple Music</span>'
+            : track.source === 'soundcloud'
+              ? '<span class="source-pill-sc">SoundCloud</span>'
+              : '';
 
       return `
         <div class="track-row ${isCurrent ? 'playing' : ''}" data-index="${idx}" data-id="${escapeHtml(key)}">
@@ -1752,7 +2186,7 @@ function renderTrackList(tracks) {
             </div>
           </div>
           <div class="track-meta">
-            <div class="track-title">${spotifyBadge}${escapeHtml(track.title)}</div>
+            <div class="track-title">${sourceBadge}${escapeHtml(track.title)}</div>
             <div class="track-sub">${escapeHtml(sub)}</div>
           </div>
           <div class="track-duration">${escapeHtml(track.duration || '')}</div>
@@ -1884,12 +2318,26 @@ function bindEvents() {
       handleSpotifyImport(raw);
       return;
     }
+    if (state.platform === 'apple' && /music\.apple\.com\/|itunes\.apple\.com\//i.test(raw)) {
+      state.view = 'apple';
+      updateNavActive();
+      handleAppleImport(raw);
+      return;
+    }
+    if (state.platform === 'soundcloud' && /(?:www\.|m\.|on\.)?soundcloud\.com\//i.test(raw)) {
+      state.view = 'soundcloud';
+      updateNavActive();
+      handleScImport(raw);
+      return;
+    }
     performSearch(raw);
   });
 
   // Platform Picker first-page actions
   els.chooseYtmBtn.addEventListener('click', () => selectPlatform('ytmusic'));
   els.chooseSpotifyBtn.addEventListener('click', () => selectPlatform('spotify'));
+  els.chooseAppleBtn.addEventListener('click', () => selectPlatform('apple'));
+  els.chooseScBtn.addEventListener('click', () => selectPlatform('soundcloud'));
   els.switchPlatformBtn.addEventListener('click', showPlatformHome);
   els.homeEqBtn.addEventListener('click', () => {
     state.settingsTab = 'eq';
@@ -1909,7 +2357,15 @@ function bindEvents() {
     els.searchClear.classList.add('hidden');
     state.lastQuery = '';
     state.searchResults = [];
-    switchView('discover');
+    const homeView =
+      state.platform === 'spotify'
+        ? 'spotify'
+        : state.platform === 'apple'
+          ? 'apple'
+          : state.platform === 'soundcloud'
+            ? 'soundcloud'
+            : 'discover';
+    switchView(homeView);
     els.searchInput.focus();
   });
 
@@ -1935,10 +2391,37 @@ function bindEvents() {
         state.activePlaylist = null;
       } else if (btn.dataset.view === 'spotify') {
         state.activeSpotifyCollection = null;
+      } else if (btn.dataset.view === 'apple') {
+        state.activeAppleCollection = null;
+      } else if (btn.dataset.view === 'soundcloud') {
+        state.activeScCollection = null;
       } else if (btn.dataset.view === 'settings' && state.settingsTab === 'about') {
         state.settingsTab = 'eq';
       }
       switchView(btn.dataset.view);
+    });
+  });
+
+  // Apple Music Hub events
+  els.appleImportForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    handleAppleImport(els.appleImportInput.value);
+  });
+
+  els.appleRefreshChartsBtn.addEventListener('click', () => {
+    loadAppleMusicView(true);
+  });
+
+  // SoundCloud Hub events
+  els.scImportForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    handleScImport(els.scImportInput.value);
+  });
+
+  document.querySelectorAll('[data-sc-query]').forEach((pill) => {
+    pill.addEventListener('click', () => {
+      state.searchMode = 'soundcloud';
+      performSearch(pill.dataset.scQuery);
     });
   });
 
@@ -2147,6 +2630,10 @@ function bindEvents() {
     if (!state.currentTrack) return;
     if (state.currentTrack.source === 'spotify' && state.currentTrack.spotifyUrl) {
       window.ytMusicAPI.openExternal(state.currentTrack.spotifyUrl);
+    } else if (state.currentTrack.source === 'apple' && state.currentTrack.appleUrl) {
+      window.ytMusicAPI.openExternal(state.currentTrack.appleUrl);
+    } else if (state.currentTrack.source === 'soundcloud' && state.currentTrack.scUrl) {
+      window.ytMusicAPI.openExternal(state.currentTrack.scUrl);
     } else if (state.currentTrack.videoId) {
       window.ytMusicAPI.openExternal(
         `https://music.youtube.com/watch?v=${state.currentTrack.videoId}`
@@ -2307,6 +2794,12 @@ async function init() {
       }
       if (Array.isArray(saved.savedSpotifyCollections)) {
         state.savedSpotifyCollections = saved.savedSpotifyCollections;
+      }
+      if (Array.isArray(saved.savedAppleCollections)) {
+        state.savedAppleCollections = saved.savedAppleCollections;
+      }
+      if (Array.isArray(saved.savedScCollections)) {
+        state.savedScCollections = saved.savedScCollections;
       }
       if (typeof saved.videoMode === 'boolean') {
         state.videoMode = saved.videoMode;

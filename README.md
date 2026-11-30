@@ -1,11 +1,13 @@
-# Pulse — YouTube Music & Spotify Desktop Player
+# Pulse — Multi-Platform Desktop Music Player
 
-A fast, standalone Electron desktop app for playing YouTube Music and Spotify in dedicated, conflict-free workspaces with a unified player and live 10-band equalizer.
+A fast, standalone Electron desktop app for **YouTube Music**, **Spotify**, **Apple Music**, and **SoundCloud** in dedicated, conflict-free workspaces with a unified player and live 10-band equalizer.
 
 ## Features
-- **Platform Picker First Page**: Choose **YouTube Music** or **Spotify** when launching Pulse (or click **Switch Platform** anytime) while your music keeps playing uninterrupted in the bottom bar.
+- **Platform Picker First Page**: Choose **YouTube Music**, **Spotify**, **Apple Music**, or **SoundCloud** when launching Pulse (or click **Switch Platform** anytime) while your music keeps playing uninterrupted in the bottom bar.
 - **YouTube Music Workspace**: Search official YouTube Music songs & videos, paste YouTube URLs, enjoy Autoplay Radio, and optionally sign in with Google to sync YouTube playlists and enjoy Premium ad-free playback.
-- **Spotify Workspace**: Paste any Spotify track, album, playlist, or artist URL in Guest Mode (zero login required) to import & save full tracklists, or optionally connect your Spotify account via official OAuth 2.0 PKCE to sync your Spotify playlists, Liked Songs, and catalog search — playing full-length tracks through Pulse's unified engine with 10-band EQ.
+- **Spotify Workspace**: Paste any Spotify track, album, playlist, or artist URL in Guest Mode (zero login required) to import & save full tracklists, or optionally connect your Spotify account via official OAuth 2.0 PKCE to sync your Spotify playlists, Liked Songs, and catalog search.
+- **Apple Music Workspace**: Search Apple Music's official catalog, browse live **Top 25 Charts**, and import Apple Music songs, albums, artists, or public playlists.
+- **SoundCloud Workspace**: Search SoundCloud tracks & remixes, explore quick SoundCloud vibes, and import SoundCloud track or set (playlist) URLs.
 - **Live 10-Band Audio Equalizer (EQ)**: Real-time Web Audio API DSP chain (`32 Hz` – `16 kHz` biquad filters + preamp + dynamics limiter), live SVG frequency curve, and 11 built-in presets (*Bass Boost, Pop, Rock, Electronic, Hip-Hop, Jazz, Acoustic, Vocal Boost, Treble Boost, Late Night, Flat*).
 - **Album Art & Video Modes**: Switch seamlessly between high-res Album Art and live YouTube Video without interrupting playback.
 - **Automatic Embed Fallback**: If an uploader restricts embedding on a track, Pulse automatically locates an embeddable audio version.

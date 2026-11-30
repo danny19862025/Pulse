@@ -28,6 +28,17 @@ const {
   getSpotifyPlaylistTracks,
   searchSpotifyCatalog,
 } = require('./spotify');
+const {
+  parseAppleMusicInput,
+  searchAppleMusic,
+  getAppleMusicCharts,
+  importAppleMusicUrl,
+} = require('./appleMusic');
+const {
+  parseSoundCloudInput,
+  importSoundCloudUrl,
+  searchSoundCloud,
+} = require('./soundcloud');
 
 // Allow seamless autoplay when clicking tracks or advancing queue
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -437,11 +448,16 @@ function openSpotifySignIn(clientId) {
   });
 }
 
-async function resolveSpotifyTrackToYT(track) {
+async function resolveExternalTrackToYT(track) {
   if (!track) throw new Error('Missing track');
   if (track.videoId) return track;
 
-  const cacheKey = track.spotifyId || `${track.title}::${track.artist}`.toLowerCase();
+  const cacheKey =
+    track.spotifyId ||
+    (track.appleId ? `apple:${track.appleId}` : null) ||
+    (track.scId ? `sc:${track.scId}` : null) ||
+    `${track.title}::${track.artist}`.toLowerCase();
+
   if (spotifyResolveCache.has(cacheKey)) {
     const cached = spotifyResolveCache.get(cacheKey);
     return { ...track, ...cached };
@@ -449,7 +465,11 @@ async function resolveSpotifyTrackToYT(track) {
 
   const authHeaders = await getAuthHeaders(session.defaultSession);
   const query = `${track.title} ${track.artist}`.trim();
-  const candidates = await searchTracks(query, 'songs', authHeaders);
+  let candidates = await searchTracks(query, 'songs', authHeaders);
+  // For SoundCloud mixes/remixes/indie tracks, also fall back to general videos if Songs returns nothing
+  if ((!candidates || candidates.length === 0) && track.source === 'soundcloud') {
+    candidates = await searchTracks(query, 'videos', authHeaders);
+  }
   if (!candidates || candidates.length === 0) {
     throw new Error(`Could not find playable audio for "${track.title}"`);
   }
@@ -479,7 +499,10 @@ async function resolveSpotifyTrackToYT(track) {
       else if (diff > 90) score -= 25;
     }
 
-    if (/\b(live|remix|cover|karaoke|slowed|reverb|8d)\b/i.test(cTitle) && !/\b(live|remix|cover|karaoke|slowed|reverb|8d)\b/i.test(targetTitle)) {
+    if (
+      /\b(live|remix|cover|karaoke|slowed|reverb|8d)\b/i.test(cTitle) &&
+      !/\b(live|remix|cover|karaoke|slowed|reverb|8d)\b/i.test(targetTitle)
+    ) {
       score -= 18;
     }
 
@@ -500,13 +523,25 @@ async function resolveSpotifyTrackToYT(track) {
 }
 
 ipcMain.handle('yt:search', async (_event, query, mode) => {
-  // Automatically handle pasted Spotify URLs right inside the main search bar
+  // Automatically handle pasted Spotify, Apple Music, or SoundCloud URLs right in the search bar
   const spParsed = parseSpotifyInput(query);
   if (spParsed) {
     const token = await getValidSpotifyToken();
     const imported = token
       ? await importSpotifyAuthenticated(token, spParsed).catch(() => importSpotifyPublic(spParsed))
       : await importSpotifyPublic(spParsed);
+    return imported.tracks;
+  }
+
+  const appleParsed = parseAppleMusicInput(query);
+  if (appleParsed) {
+    const imported = await importAppleMusicUrl(appleParsed);
+    return imported.tracks;
+  }
+
+  const scParsed = parseSoundCloudInput(query);
+  if (scParsed) {
+    const imported = await importSoundCloudUrl(scParsed);
     return imported.tracks;
   }
 
@@ -606,7 +641,31 @@ ipcMain.handle('spotify:search', async (_event, query) => {
 });
 
 ipcMain.handle('spotify:resolveTrack', async (_event, track) => {
-  return resolveSpotifyTrackToYT(track);
+  return resolveExternalTrackToYT(track);
+});
+
+ipcMain.handle('track:resolve', async (_event, track) => {
+  return resolveExternalTrackToYT(track);
+});
+
+ipcMain.handle('apple:search', async (_event, query) => {
+  return searchAppleMusic(query);
+});
+
+ipcMain.handle('apple:charts', async () => {
+  return getAppleMusicCharts();
+});
+
+ipcMain.handle('apple:import', async (_event, input) => {
+  return importAppleMusicUrl(input);
+});
+
+ipcMain.handle('sc:search', async (_event, query) => {
+  return searchSoundCloud(query);
+});
+
+ipcMain.handle('sc:import', async (_event, input) => {
+  return importSoundCloudUrl(input);
 });
 
 ipcMain.handle('yt:related', async (_event, videoId, fallbackQuery) => {

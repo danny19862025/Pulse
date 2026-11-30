@@ -22,6 +22,18 @@ contextBridge.exposeInMainWorld('ytMusicAPI', {
   spotifySearch: (query) => ipcRenderer.invoke('spotify:search', query),
   spotifyResolveTrack: (track) => ipcRenderer.invoke('spotify:resolveTrack', track),
 
+  // Apple Music integration
+  appleSearch: (query) => ipcRenderer.invoke('apple:search', query),
+  appleCharts: () => ipcRenderer.invoke('apple:charts'),
+  appleImport: (input) => ipcRenderer.invoke('apple:import', input),
+
+  // SoundCloud integration
+  scSearch: (query) => ipcRenderer.invoke('sc:search', query),
+  scImport: (input) => ipcRenderer.invoke('sc:import', input),
+
+  // Unified full-audio track resolver (Spotify / Apple Music / SoundCloud)
+  resolveTrack: (track) => ipcRenderer.invoke('track:resolve', track),
+
   applyEQ: (eqConfig) => ipcRenderer.invoke('eq:apply', eqConfig),
   getAppInfo: () => ipcRenderer.invoke('app:info'),
   openSettingsFolder: () => ipcRenderer.invoke('shell:openSettingsFolder'),
