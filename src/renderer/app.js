@@ -967,16 +967,32 @@ async function handleSignIn(creds = null, statusEl = null, submitBtn = null) {
   }
 
   const cleanId = creds.clientId.trim();
+  const cleanSecret = (creds.clientSecret || '').trim();
   if (!cleanId) {
     const msg =
       'Please paste your Google OAuth Desktop Client ID above first — or use the 1-click YouTube @handle connect right above with zero setup.';
     if (statusEl) {
       statusEl.textContent = msg;
       statusEl.classList.remove('hidden');
+      statusEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     const idField = document.getElementById('google-client-id-input');
     if (idField) idField.focus();
     showToast('Enter a Google OAuth Client ID first');
+    return;
+  }
+
+  if (!cleanSecret) {
+    const msg =
+      'Please also paste your Google OAuth Client Secret (Google requires it for Desktop OAuth token exchange — you can find it right next to your Client ID in Google Cloud Console).';
+    if (statusEl) {
+      statusEl.textContent = msg;
+      statusEl.classList.remove('hidden');
+      statusEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    const secretField = document.getElementById('google-client-secret-input');
+    if (secretField) secretField.focus();
+    showToast('Paste your Google Client Secret too');
     return;
   }
 
@@ -992,7 +1008,7 @@ async function handleSignIn(creds = null, statusEl = null, submitBtn = null) {
     showToast('Opening Google sign-in in your system browser...');
     const res = await window.ytMusicAPI.signIn({
       clientId: cleanId,
-      clientSecret: (creds.clientSecret || '').trim(),
+      clientSecret: cleanSecret,
     });
     if (res && res.signedIn) {
       state.account = res;
@@ -1011,7 +1027,9 @@ async function handleSignIn(creds = null, statusEl = null, submitBtn = null) {
     if (statusEl) {
       statusEl.textContent = msg;
       statusEl.classList.remove('hidden');
+      statusEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
+    showBanner(escapeHtml(msg), true);
     showToast(msg);
   } finally {
     if (submitBtn) {
@@ -1188,7 +1206,8 @@ async function loadUserPlaylistsView(forceRefresh = false) {
             type="password"
             id="google-client-secret-input"
             class="spotify-text-input yt-input"
-            placeholder="Client Secret (from Google Cloud Desktop OAuth client)"
+            placeholder="Google OAuth Client Secret (required for Desktop OAuth)"
+            value="${escapeHtml(state.account.clientSecret || '')}"
             autocomplete="off"
             spellcheck="false"
           />
@@ -3102,6 +3121,21 @@ function bindEvents() {
     else if (cmd === 'next') playNext(false);
     else if (cmd === 'prev') playPrev();
   });
+
+  // Live Google OAuth completion event from main process
+  if (window.ytMusicAPI.onAuthUpdated) {
+    window.ytMusicAPI.onAuthUpdated((info) => {
+      if (info && info.signedIn) {
+        state.account = { ...state.account, ...info };
+        state.userPlaylists = [];
+        state.activePlaylist = null;
+        renderAccountUI();
+        if (state.view === 'playlists') {
+          loadUserPlaylistsView(true);
+        }
+      }
+    });
+  }
 }
 
 function applyVolume() {

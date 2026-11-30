@@ -83,18 +83,51 @@ function startRendererServer() {
         const state = fullUrl.searchParams.get('state');
         const error = fullUrl.searchParams.get('error');
 
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(
-          '<!doctype html><html><body style="background:#0b0b0f;color:#f4f4f7;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h2>' +
-            (error ? 'Google sign-in cancelled' : 'Signed in to Pulse!') +
-            '</h2><p style="color:#a1a1b2">You can close this browser tab and return to Pulse.</p></div></body></html>'
-        );
+        const sendCallbackPage = (statusCode, heading, detail, isError = false) => {
+          const color = isError ? '#ff6b86' : '#4ade80';
+          res.writeHead(statusCode, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(
+            `<!doctype html><html><body style="background:#0b0b0f;color:#f4f4f7;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0;padding:24px"><div style="text-align:center;max-width:460px"><h2 style="color:${color};margin-bottom:10px">${heading}</h2><p style="color:#a1a1b2;line-height:1.5">${detail}</p></div></body></html>`
+          );
+        };
 
-        if (pendingGoogleAuth) {
-          const handler = pendingGoogleAuth;
-          pendingGoogleAuth = null;
-          handler({ code, state, error });
+        if (!pendingGoogleAuth) {
+          sendCallbackPage(
+            400,
+            'Sign-in session expired',
+            'Pulse was restarted or this sign-in link timed out. Please return to Pulse and click "Sign in with Google (Browser)" again.',
+            true
+          );
+          return;
         }
+
+        const handler = pendingGoogleAuth;
+        pendingGoogleAuth = null;
+        Promise.resolve(handler({ code, state, error }))
+          .then((outcome) => {
+            if (outcome && outcome.ok) {
+              sendCallbackPage(
+                200,
+                `Signed in to Pulse as ${String(outcome.name || 'Google Account').replace(/</g, '&lt;')}!`,
+                'You can close this browser tab and return to Pulse.'
+              );
+            } else {
+              sendCallbackPage(
+                400,
+                'Could not complete Google sign-in',
+                String((outcome && outcome.error) || 'Please return to Pulse and try again.').replace(/</g, '&lt;'),
+                true
+              );
+            }
+          })
+          .catch((err) => {
+            sendCallbackPage(
+              500,
+              'Could not complete Google sign-in',
+              String((err && err.message) || err || 'Unknown error').replace(/</g, '&lt;'),
+              true
+            );
+          });
         return;
       }
 
@@ -299,6 +332,13 @@ function startGoogleSystemBrowserSignIn({ clientId, clientSecret } = {}) {
   if (!cleanId) {
     return Promise.reject(new Error('Please enter your Google OAuth Desktop Client ID first.'));
   }
+  if (!cleanSecret) {
+    return Promise.reject(
+      new Error(
+        'Please also enter your Google OAuth Client Secret (Google requires it for Desktop app OAuth token exchange).'
+      )
+    );
+  }
 
   return new Promise((resolve, reject) => {
     const redirectUri = getGoogleRedirectUri();
@@ -312,7 +352,7 @@ function startGoogleSystemBrowserSignIn({ clientId, clientSecret } = {}) {
         pendingGoogleAuth = null;
         resolve({ signedIn: false, cancelled: true });
       }
-    }, 180000);
+    }, 300000);
 
     const finish = (err, val) => {
       if (settled) return;
@@ -329,11 +369,12 @@ function startGoogleSystemBrowserSignIn({ clientId, clientSecret } = {}) {
     pendingGoogleAuth = async ({ code, state: returnedState, error }) => {
       if (error) {
         finish(null, { signedIn: false, cancelled: true });
-        return;
+        return { ok: false, error: `Google sign-in was cancelled (${error}).` };
       }
       if (!code || returnedState !== state) {
-        finish(new Error('Google sign-in state mismatch. Please try again.'));
-        return;
+        const msg = 'Google sign-in state mismatch. Please click Sign in again from Pulse.';
+        finish(new Error(msg));
+        return { ok: false, error: msg };
       }
       try {
         const tokens = await exchangeGoogleCode(
@@ -347,16 +388,27 @@ function startGoogleSystemBrowserSignIn({ clientId, clientSecret } = {}) {
         saveGoogleAuth({
           clientId: cleanId,
           clientSecret: cleanSecret,
+          mode: 'oauth',
           ...tokens,
           profile,
         });
-        finish(null, {
+        const result = {
           ...profile,
+          signedIn: true,
+          mode: 'oauth',
           clientId: cleanId,
+          clientSecret: cleanSecret,
           redirectUri,
-        });
+        };
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('auth:updated', result);
+        }
+        finish(null, result);
+        return { ok: true, name: profile.name || profile.handle };
       } catch (err) {
+        const msg = (err && err.message) || 'Token exchange failed.';
         finish(err);
+        return { ok: false, error: msg };
       }
     };
 
@@ -842,6 +894,7 @@ ipcMain.handle('auth:status', async () => {
     return {
       signedIn: false,
       clientId: (saved && saved.clientId) || '',
+      clientSecret: (saved && saved.clientSecret) || '',
       redirectUri,
     };
   }
@@ -852,12 +905,14 @@ ipcMain.handle('auth:status', async () => {
       signedIn: true,
       mode: 'oauth',
       clientId: saved.clientId,
+      clientSecret: saved.clientSecret || '',
       redirectUri,
     };
   } catch {
     return {
       signedIn: false,
       clientId: (saved && saved.clientId) || '',
+      clientSecret: (saved && saved.clientSecret) || '',
       redirectUri,
     };
   }

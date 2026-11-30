@@ -48,4 +48,9 @@ contextBridge.exposeInMainWorld('ytMusicAPI', {
     ipcRenderer.on('media:command', handler);
     return () => ipcRenderer.removeListener('media:command', handler);
   },
+  onAuthUpdated: (callback) => {
+    const handler = (_event, info) => callback(info);
+    ipcRenderer.on('auth:updated', handler);
+    return () => ipcRenderer.removeListener('auth:updated', handler);
+  },
 });
