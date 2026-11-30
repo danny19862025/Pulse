@@ -265,6 +265,58 @@ body.reduce-logo-motion .pulse-dance-text span {
   }
 }
 
+/* Startup Splash Intro */
+.launch-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 45, 85, 0.2), rgba(168, 85, 247, 0.08) 40%, #0b0b0f 75%);
+  background-color: #0b0b0f;
+  opacity: 1;
+  transition: opacity 0.36s ease, transform 0.36s ease;
+}
+
+.launch-splash.splash-out {
+  opacity: 0;
+  transform: scale(1.03);
+  pointer-events: none;
+}
+
+.splash-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  animation: splashPopIn 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.splash-logo-wrap {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  display: grid;
+  place-items: center;
+}
+
+.splash-brand-name {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+@keyframes splashPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
 /* First Page: Platform Picker (overlays app-shell so audio playback never interrupts) */
 .platform-home {
   position: fixed;
