@@ -7,10 +7,11 @@ contextBridge.exposeInMainWorld('ytMusicAPI', {
   findAlternative: (title, artist, excludeIds = []) =>
     ipcRenderer.invoke('yt:alternative', title, artist, excludeIds),
   getAccountStatus: () => ipcRenderer.invoke('auth:status'),
-  signIn: () => ipcRenderer.invoke('auth:signIn'),
+  signIn: (creds) => ipcRenderer.invoke('auth:signIn', creds),
   signOut: () => ipcRenderer.invoke('auth:signOut'),
   getUserPlaylists: () => ipcRenderer.invoke('yt:playlists'),
   getPlaylistTracks: (browseId) => ipcRenderer.invoke('yt:playlistTracks', browseId),
+  importYtPlaylist: (input) => ipcRenderer.invoke('yt:importPlaylist', input),
 
   // Spotify integration
   spotifyStatus: () => ipcRenderer.invoke('spotify:status'),

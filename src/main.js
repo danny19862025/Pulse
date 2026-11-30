@@ -9,11 +9,15 @@ const {
 } = require('./youtubeSearch');
 const {
   CHROME_UA,
-  getAuthHeaders,
-  getAccountInfo,
-  getUserPlaylists,
-  getPlaylistTracks,
-  signOut,
+  generateGooglePKCE,
+  buildGoogleAuthorizeUrl,
+  exchangeGoogleCode,
+  refreshGoogleToken,
+  getGoogleProfile,
+  getGoogleYouTubePlaylists,
+  getGoogleYouTubePlaylistTracks,
+  parseYoutubePlaylistId,
+  importPublicYoutubePlaylist,
 } = require('./youtubeAuth');
 const {
   parseSpotifyInput,
@@ -48,7 +52,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 const PREFERRED_PORT = 43821;
 let mainWindow = null;
 let splashWindow = null;
-let authWindow = null;
+let pendingGoogleAuth = null;
 let spotifyAuthWindow = null;
 let pendingSpotifyAuth = null;
 let staticServer = null;
@@ -71,6 +75,27 @@ function startRendererServer() {
     const server = http.createServer((req, res) => {
       const fullUrl = new URL(req.url || '/', 'http://127.0.0.1');
       const urlPath = fullUrl.pathname;
+
+      // Official Google OAuth 2.0 loopback callback (opened in system browser)
+      if (urlPath === '/google-callback') {
+        const code = fullUrl.searchParams.get('code');
+        const state = fullUrl.searchParams.get('state');
+        const error = fullUrl.searchParams.get('error');
+
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(
+          '<!doctype html><html><body style="background:#0b0b0f;color:#f4f4f7;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h2>' +
+            (error ? 'Google sign-in cancelled' : 'Signed in to Pulse!') +
+            '</h2><p style="color:#a1a1b2">You can close this browser tab and return to Pulse.</p></div></body></html>'
+        );
+
+        if (pendingGoogleAuth) {
+          const handler = pendingGoogleAuth;
+          pendingGoogleAuth = null;
+          handler({ code, state, error });
+        }
+        return;
+      }
 
       // Official Spotify PKCE OAuth callback endpoint
       if (urlPath === '/spotify-callback') {
@@ -208,77 +233,134 @@ function registerMediaShortcuts() {
   }
 }
 
-function openSignInWindow() {
-  return new Promise((resolve) => {
-    if (authWindow && !authWindow.isDestroyed()) {
-      authWindow.focus();
-      resolve({ signedIn: false, busy: true });
-      return;
+function getGoogleAuthFilePath() {
+  return path.join(app.getPath('userData'), 'google-auth.json');
+}
+
+function loadGoogleAuth() {
+  try {
+    const file = getGoogleAuthFilePath();
+    if (fs.existsSync(file)) {
+      return JSON.parse(fs.readFileSync(file, 'utf-8'));
     }
+  } catch (err) {
+    console.warn('Could not load Google auth:', err.message);
+  }
+  return null;
+}
+
+function saveGoogleAuth(data) {
+  try {
+    const file = getGoogleAuthFilePath();
+    if (!data) {
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+      return true;
+    }
+    fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf-8');
+    return true;
+  } catch (err) {
+    console.warn('Could not save Google auth:', err.message);
+    return false;
+  }
+}
+
+function getGoogleRedirectUri() {
+  return `${serverOrigin || `http://127.0.0.1:${PREFERRED_PORT}`}/google-callback`;
+}
+
+async function getValidGoogleToken() {
+  const saved = loadGoogleAuth();
+  if (!saved || !saved.accessToken || !saved.clientId) return null;
+
+  if (saved.expiresAt && Date.now() < saved.expiresAt) {
+    return saved.accessToken;
+  }
+  if (!saved.refreshToken) return null;
+
+  try {
+    const refreshed = await refreshGoogleToken(
+      saved.clientId,
+      saved.clientSecret || '',
+      saved.refreshToken
+    );
+    const updated = { ...saved, ...refreshed };
+    saveGoogleAuth(updated);
+    return updated.accessToken;
+  } catch (err) {
+    console.warn('Google token refresh failed:', err.message);
+    return null;
+  }
+}
+
+function startGoogleSystemBrowserSignIn({ clientId, clientSecret } = {}) {
+  const cleanId = (clientId || '').trim();
+  const cleanSecret = (clientSecret || '').trim();
+  if (!cleanId) {
+    return Promise.reject(new Error('Please enter your Google OAuth Desktop Client ID first.'));
+  }
+
+  return new Promise((resolve, reject) => {
+    const redirectUri = getGoogleRedirectUri();
+    const { verifier, challenge, state } = generateGooglePKCE();
+    const authUrl = buildGoogleAuthorizeUrl(cleanId, redirectUri, challenge, state);
 
     let settled = false;
-    const finish = (result) => {
+    const timeout = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        pendingGoogleAuth = null;
+        resolve({ signedIn: false, cancelled: true });
+      }
+    }, 180000);
+
+    const finish = (err, val) => {
       if (settled) return;
       settled = true;
-      resolve(result);
+      clearTimeout(timeout);
+      pendingGoogleAuth = null;
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.focus();
+      }
+      if (err) reject(err);
+      else resolve(val);
     };
 
-    authWindow = new BrowserWindow({
-      width: 520,
-      height: 680,
-      parent: mainWindow || undefined,
-      title: 'Sign in to YouTube Music',
-      backgroundColor: '#ffffff',
-      autoHideMenuBar: true,
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-      },
-    });
-
-    authWindow.webContents.setUserAgent(CHROME_UA);
-
-    const checkLoginComplete = async (url) => {
-      if (settled || !url) return;
-      if (url.startsWith('https://music.youtube.com')) {
-        // Give cookies a moment to settle, then verify account
-        setTimeout(async () => {
-          if (settled) return;
-          const info = await getAccountInfo(session.defaultSession);
-          if (info.signedIn) {
-            if (authWindow && !authWindow.isDestroyed()) {
-              authWindow.close();
-            }
-            finish(info);
-          }
-        }, 700);
+    pendingGoogleAuth = async ({ code, state: returnedState, error }) => {
+      if (error) {
+        finish(null, { signedIn: false, cancelled: true });
+        return;
+      }
+      if (!code || returnedState !== state) {
+        finish(new Error('Google sign-in state mismatch. Please try again.'));
+        return;
+      }
+      try {
+        const tokens = await exchangeGoogleCode(
+          cleanId,
+          cleanSecret,
+          redirectUri,
+          code,
+          verifier
+        );
+        const profile = await getGoogleProfile(tokens.accessToken);
+        saveGoogleAuth({
+          clientId: cleanId,
+          clientSecret: cleanSecret,
+          ...tokens,
+          profile,
+        });
+        finish(null, {
+          ...profile,
+          clientId: cleanId,
+          redirectUri,
+        });
+      } catch (err) {
+        finish(err);
       }
     };
 
-    authWindow.webContents.on('did-navigate', (_e, url) => checkLoginComplete(url));
-    authWindow.webContents.on('did-finish-load', () => {
-      if (authWindow && !authWindow.isDestroyed()) {
-        checkLoginComplete(authWindow.webContents.getURL());
-      }
-    });
-
-    authWindow.on('closed', async () => {
-      authWindow = null;
-      if (!settled) {
-        const info = await getAccountInfo(session.defaultSession);
-        finish(info.signedIn ? info : { signedIn: false, cancelled: true });
-      }
-    });
-
-    const loginUrl =
-      'https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=' +
-      encodeURIComponent(
-        'https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=' +
-          encodeURIComponent('https://music.youtube.com/')
-      );
-
-    authWindow.loadURL(loginUrl, { userAgent: CHROME_UA });
+    // Open in the user's real system browser (RFC 8252 compliant — never blocked by Google)
+    shell.openExternal(authUrl);
   });
 }
 
@@ -520,12 +602,11 @@ async function resolveExternalTrackToYT(track) {
     return { ...track, ...cached };
   }
 
-  const authHeaders = await getAuthHeaders(session.defaultSession);
   const query = `${track.title} ${track.artist}`.trim();
-  let candidates = await searchTracks(query, 'songs', authHeaders);
+  let candidates = await searchTracks(query, 'songs');
   // For SoundCloud mixes/remixes/indie tracks, also fall back to general videos if Songs returns nothing
   if ((!candidates || candidates.length === 0) && track.source === 'soundcloud') {
-    candidates = await searchTracks(query, 'videos', authHeaders);
+    candidates = await searchTracks(query, 'videos');
   }
   if (!candidates || candidates.length === 0) {
     throw new Error(`Could not find playable audio for "${track.title}"`);
@@ -602,8 +683,13 @@ ipcMain.handle('yt:search', async (_event, query, mode) => {
     return imported.tracks;
   }
 
-  const authHeaders = await getAuthHeaders(session.defaultSession);
-  return searchTracks(query, mode, authHeaders);
+  const ytPlaylistId = parseYoutubePlaylistId(query);
+  if (ytPlaylistId) {
+    const imported = await importPublicYoutubePlaylist(query);
+    return imported.tracks;
+  }
+
+  return searchTracks(query, mode);
 });
 
 ipcMain.handle('spotify:status', async () => {
@@ -726,8 +812,7 @@ ipcMain.handle('sc:import', async (_event, input) => {
 });
 
 ipcMain.handle('yt:related', async (_event, videoId, fallbackQuery) => {
-  const authHeaders = await getAuthHeaders(session.defaultSession);
-  return getRelatedTracks(videoId, fallbackQuery, authHeaders);
+  return getRelatedTracks(videoId, fallbackQuery);
 });
 
 ipcMain.handle('yt:alternative', async (_event, title, artist, excludeIds) => {
@@ -735,24 +820,65 @@ ipcMain.handle('yt:alternative', async (_event, title, artist, excludeIds) => {
 });
 
 ipcMain.handle('auth:status', async () => {
-  return getAccountInfo(session.defaultSession);
+  const saved = loadGoogleAuth();
+  const redirectUri = getGoogleRedirectUri();
+  const token = await getValidGoogleToken();
+  if (!token) {
+    return {
+      signedIn: false,
+      clientId: (saved && saved.clientId) || '',
+      redirectUri,
+    };
+  }
+  try {
+    const profile = (saved && saved.profile) || (await getGoogleProfile(token));
+    return {
+      ...profile,
+      signedIn: true,
+      clientId: saved.clientId,
+      redirectUri,
+    };
+  } catch {
+    return {
+      signedIn: false,
+      clientId: (saved && saved.clientId) || '',
+      redirectUri,
+    };
+  }
 });
 
-ipcMain.handle('auth:signIn', async () => {
-  return openSignInWindow();
+ipcMain.handle('auth:signIn', async (_event, creds) => {
+  return startGoogleSystemBrowserSignIn(creds);
 });
 
 ipcMain.handle('auth:signOut', async () => {
-  await signOut(session.defaultSession);
-  return { signedIn: false };
+  const saved = loadGoogleAuth();
+  if (saved && saved.clientId) {
+    saveGoogleAuth({ clientId: saved.clientId, clientSecret: saved.clientSecret || '' });
+  } else {
+    saveGoogleAuth(null);
+  }
+  return {
+    signedIn: false,
+    clientId: (saved && saved.clientId) || '',
+    redirectUri: getGoogleRedirectUri(),
+  };
 });
 
 ipcMain.handle('yt:playlists', async () => {
-  return getUserPlaylists(session.defaultSession);
+  const token = await getValidGoogleToken();
+  if (!token) throw new Error('Not signed in to Google');
+  return getGoogleYouTubePlaylists(token);
 });
 
-ipcMain.handle('yt:playlistTracks', async (_event, browseId) => {
-  return getPlaylistTracks(session.defaultSession, browseId);
+ipcMain.handle('yt:playlistTracks', async (_event, playlistId) => {
+  const token = await getValidGoogleToken();
+  if (!token) throw new Error('Not signed in to Google');
+  return getGoogleYouTubePlaylistTracks(token, playlistId);
+});
+
+ipcMain.handle('yt:importPlaylist', async (_event, input) => {
+  return importPublicYoutubePlaylist(input);
 });
 
 ipcMain.handle('store:load', () => loadPersistedState());

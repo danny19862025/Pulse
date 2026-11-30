@@ -38,8 +38,9 @@ const state = {
   videoMode: false,
   panelOpen: true,
   failedAlternativeAttempts: new Set(),
-  account: { signedIn: false },
+  account: { signedIn: false, clientId: '', redirectUri: 'http://127.0.0.1:43821/google-callback' },
   userPlaylists: [],
+  savedYtCollections: [],
   activePlaylist: null,
   activePlaylistTracks: [],
   spotify: {
@@ -275,6 +276,7 @@ function scheduleSave() {
       savedSpotifyCollections: state.savedSpotifyCollections.slice(0, 50),
       savedAppleCollections: state.savedAppleCollections.slice(0, 50),
       savedScCollections: state.savedScCollections.slice(0, 50),
+      savedYtCollections: state.savedYtCollections.slice(0, 50),
     });
   }, 400);
 }
@@ -910,16 +912,27 @@ function renderAccountUI() {
   updateHomeStatusPills();
 }
 
-async function handleSignIn() {
+async function handleSignIn(creds = null) {
+  if (!creds || !creds.clientId) {
+    // Open the YT Playlists view where the System Browser Google Sign-In card & Guest Playlist Importer live
+    state.activePlaylist = null;
+    if (state.platform !== 'ytmusic') {
+      selectPlatform('ytmusic', 'playlists');
+    } else {
+      switchView('playlists');
+    }
+    return;
+  }
+
   try {
-    showToast('Opening Google sign-in window...');
-    const res = await window.ytMusicAPI.signIn();
+    showToast('Opening Google sign-in in your system browser...');
+    const res = await window.ytMusicAPI.signIn(creds);
     if (res && res.signedIn) {
       state.account = res;
       state.userPlaylists = [];
       state.activePlaylist = null;
       renderAccountUI();
-      showToast(`Signed in as ${res.name || 'YouTube Account'}`);
+      showToast(`Signed in as ${res.name || 'Google Account'}`);
       if (state.view === 'playlists') {
         loadUserPlaylistsView(true);
       }
@@ -933,8 +946,8 @@ async function handleSignIn() {
 
 async function handleSignOut() {
   try {
-    await window.ytMusicAPI.signOut();
-    state.account = { signedIn: false };
+    const res = await window.ytMusicAPI.signOut();
+    state.account = { ...state.account, ...res, signedIn: false };
     state.userPlaylists = [];
     state.activePlaylist = null;
     state.activePlaylistTracks = [];
@@ -948,6 +961,44 @@ async function handleSignOut() {
   }
 }
 
+async function handleYtPublicPlaylistImport(input) {
+  const val = (input || '').trim();
+  if (!val) return;
+  els.playlistGrid.classList.add('hidden');
+  els.trackList.innerHTML = '';
+  els.viewTitle.textContent = 'Importing YouTube Playlist...';
+  els.viewSubtitle.textContent = 'Fetching tracks from playlist URL';
+  els.viewActions.innerHTML = `<button class="secondary-btn" id="back-playlists-btn">← Back</button>`;
+  document.getElementById('back-playlists-btn').addEventListener('click', () => {
+    state.activePlaylist = null;
+    loadUserPlaylistsView(false);
+  });
+  showBanner('<span class="spinner"></span><span>Loading YouTube playlist...</span>');
+
+  try {
+    const imported = await window.ytMusicAPI.importYtPlaylist(val);
+    hideBanner();
+    const alreadySaved = state.savedYtCollections.some(
+      (c) => c.entity.id === imported.entity.id
+    );
+    state.activePlaylist = {
+      browseId: imported.entity.id,
+      title: imported.entity.title,
+      subtitle: imported.entity.subtitle,
+      thumbnail: imported.entity.thumbnail,
+      isImported: true,
+      isSaved: alreadySaved,
+      entity: imported.entity,
+    };
+    state.activePlaylistTracks = imported.tracks;
+    renderOpenedPlaylist();
+  } catch (err) {
+    hideBanner();
+    loadUserPlaylistsView(false);
+    showBanner(escapeHtml(err.message || 'Could not import YouTube playlist.'), true);
+  }
+}
+
 async function loadUserPlaylistsView(forceRefresh = false) {
   els.welcomeSection.classList.add('hidden');
   els.trackList.innerHTML = '';
@@ -955,29 +1006,155 @@ async function loadUserPlaylistsView(forceRefresh = false) {
   els.viewActions.innerHTML = '';
   hideBanner();
 
-  if (!state.account.signedIn) {
-    els.playlistGrid.classList.add('hidden');
-    els.viewTitle.textContent = 'YouTube Music Playlists';
-    els.viewSubtitle.textContent = 'Optional account sync — continue as a guest anytime.';
-    els.trackList.innerHTML = `
-      <div class="auth-callout">
-        <h3>Sign in to access your YouTube Music library</h3>
-        <p>Signing in is completely optional. You can search and play any song in Guest Mode, or sign in with your Google account to browse your YouTube Music playlists, synced likes, and enjoy Premium ad-free playback.</p>
-        <div class="auth-callout-actions">
-          <button class="search-submit" id="callout-signin-btn">Sign in with Google</button>
-          <button class="secondary-btn" id="callout-guest-btn">Continue as Guest</button>
-        </div>
-      </div>
-    `;
-    document.getElementById('callout-signin-btn').addEventListener('click', handleSignIn);
-    document.getElementById('callout-guest-btn').addEventListener('click', () => {
-      switchView('discover');
-    });
+  if (state.activePlaylist) {
+    renderOpenedPlaylist();
     return;
   }
 
-  if (state.activePlaylist) {
-    renderOpenedPlaylist();
+  if (!state.account.signedIn) {
+    els.playlistGrid.classList.add('hidden');
+    els.viewTitle.textContent = 'YouTube Music Playlists';
+    els.viewSubtitle.textContent = 'Import any public playlist in Guest Mode, or sign in via your system browser.';
+
+    const savedCardsHtml =
+      state.savedYtCollections.length > 0
+        ? `
+          <div class="shelf-header-row" style="margin-top:16px;margin-bottom:10px;">
+            <h2 class="shelf-title">Saved YouTube Playlists</h2>
+          </div>
+          <div class="playlist-grid" id="yt-saved-grid">
+            ${state.savedYtCollections
+              .map(
+                (col, idx) => `
+              <div class="playlist-card" data-yt-saved-idx="${idx}">
+                <div class="playlist-card-head">
+                  <div class="playlist-cover">
+                    ${
+                      col.entity.thumbnail
+                        ? `<img src="${escapeHtml(col.entity.thumbnail)}" alt="" loading="lazy" />`
+                        : ''
+                    }
+                  </div>
+                  <button class="playlist-delete-btn" data-yt-del-idx="${idx}" title="Remove saved playlist" aria-label="Remove">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
+                </div>
+                <div class="playlist-title">${escapeHtml(col.entity.title)}</div>
+                <div class="playlist-sub">${escapeHtml(col.entity.subtitle || `${col.tracks.length} tracks`)}</div>
+              </div>`
+              )
+              .join('')}
+          </div>`
+        : '';
+
+    els.trackList.innerHTML = `
+      <div class="yt-import-card">
+        <div class="spotify-card-title">Import YouTube / YouTube Music Playlist (Guest Mode)</div>
+        <div class="spotify-card-sub">Works immediately without login — paste any public or unlisted playlist URL (?list=...).</div>
+        <form class="spotify-import-form" id="yt-import-form">
+          <input
+            type="text"
+            id="yt-import-input"
+            class="spotify-text-input yt-input"
+            placeholder="https://music.youtube.com/playlist?list=..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" class="search-submit">Import &amp; Load</button>
+        </form>
+      </div>
+
+      ${savedCardsHtml}
+
+      <div class="auth-callout" style="margin-top:16px;max-width:100%;">
+        <h3>Sign in with Google via System Browser <span class="optional-tag">Optional</span></h3>
+        <p>Google blocks sign-in inside embedded Electron windows ("This browser or app may not be secure"). To sync your private YouTube Music playlists securely, Pulse opens Google's official OAuth 2.0 login in your real system browser.</p>
+        <div class="spotify-steps" style="width:100%;">
+          <div>1. Open <button type="button" class="inline-link" id="google-cloud-link" style="color:#ff6b86;">Google Cloud Console</button>, enable <strong>YouTube Data API v3</strong>, and create an <strong>OAuth Client ID (Desktop app)</strong>.</div>
+          <div>2. Paste your Client ID (and Client Secret if shown) below — it opens in Chrome/Firefox cleanly:</div>
+        </div>
+        <form class="google-oauth-form" id="google-oauth-form">
+          <input
+            type="text"
+            id="google-client-id-input"
+            class="spotify-text-input yt-input"
+            placeholder="Google OAuth Desktop Client ID..."
+            value="${escapeHtml(state.account.clientId || '')}"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <input
+            type="password"
+            id="google-client-secret-input"
+            class="spotify-text-input yt-input"
+            placeholder="Client Secret (optional)"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <div class="auth-callout-actions">
+            <button type="submit" class="search-submit">Sign in with Google (Browser)</button>
+            <button type="button" class="secondary-btn" id="callout-guest-btn">Continue as Guest</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    document.getElementById('yt-import-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleYtPublicPlaylistImport(document.getElementById('yt-import-input').value);
+    });
+
+    document.getElementById('google-cloud-link').addEventListener('click', () => {
+      window.ytMusicAPI.openExternal('https://console.cloud.google.com/apis/credentials');
+    });
+
+    document.getElementById('google-oauth-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleSignIn({
+        clientId: document.getElementById('google-client-id-input').value,
+        clientSecret: document.getElementById('google-client-secret-input').value,
+      });
+    });
+
+    document.getElementById('callout-guest-btn').addEventListener('click', () => {
+      switchView('discover');
+    });
+
+    const savedGrid = document.getElementById('yt-saved-grid');
+    if (savedGrid) {
+      savedGrid.querySelectorAll('[data-yt-saved-idx]').forEach((card) => {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.playlist-delete-btn')) return;
+          const idx = Number(card.dataset.ytSavedIdx);
+          const col = state.savedYtCollections[idx];
+          state.activePlaylist = {
+            browseId: col.entity.id,
+            title: col.entity.title,
+            subtitle: col.entity.subtitle,
+            thumbnail: col.entity.thumbnail,
+            isImported: true,
+            isSaved: true,
+            entity: col.entity,
+          };
+          state.activePlaylistTracks = col.tracks;
+          renderOpenedPlaylist();
+        });
+      });
+
+      savedGrid.querySelectorAll('[data-yt-del-idx]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = Number(btn.dataset.ytDelIdx);
+          state.savedYtCollections.splice(idx, 1);
+          scheduleSave();
+          loadUserPlaylistsView(false);
+          showToast('Removed saved YouTube playlist');
+        });
+      });
+    }
     return;
   }
 
@@ -994,7 +1171,7 @@ async function loadUserPlaylistsView(forceRefresh = false) {
   }
 
   els.playlistGrid.classList.add('hidden');
-  showBanner('<span class="spinner"></span><span>Loading your YouTube Music playlists...</span>');
+  showBanner('<span class="spinner"></span><span>Loading your YouTube playlists...</span>');
 
   try {
     const playlists = await window.ytMusicAPI.getUserPlaylists();
@@ -1002,7 +1179,7 @@ async function loadUserPlaylistsView(forceRefresh = false) {
     hideBanner();
 
     if (state.userPlaylists.length === 0) {
-      showBanner('No playlists found on your YouTube Music account.');
+      showBanner('No playlists found on your YouTube account.');
       return;
     }
 
@@ -1072,15 +1249,30 @@ function renderOpenedPlaylist() {
   if (!pl) return;
   els.playlistGrid.classList.add('hidden');
   els.viewTitle.textContent = pl.title;
-  els.viewSubtitle.textContent = `${state.activePlaylistTracks.length} tracks · YouTube Music Playlist`;
+  els.viewSubtitle.textContent = `${state.activePlaylistTracks.length} tracks · YouTube Playlist`;
+  const canSave = Boolean(pl.isImported && !pl.isSaved && state.activePlaylistTracks.length > 0);
   els.viewActions.innerHTML = `
     <button class="secondary-btn" id="back-playlists-btn">← Back</button>
+    ${canSave ? '<button class="secondary-btn" id="save-yt-pl-btn">Save to Library</button>' : ''}
     ${state.activePlaylistTracks.length > 0 ? '<button class="search-submit" id="play-all-pl-btn">Play All</button>' : ''}
   `;
   document.getElementById('back-playlists-btn').addEventListener('click', () => {
     state.activePlaylist = null;
     loadUserPlaylistsView(false);
   });
+  const saveBtn = document.getElementById('save-yt-pl-btn');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', () => {
+      state.savedYtCollections.unshift({
+        entity: pl.entity,
+        tracks: state.activePlaylistTracks,
+      });
+      pl.isSaved = true;
+      scheduleSave();
+      renderOpenedPlaylist();
+      showToast(`Saved "${pl.title}" to YouTube Playlists`);
+    });
+  }
   const playAllBtn = document.getElementById('play-all-pl-btn');
   if (playAllBtn) {
     playAllBtn.addEventListener('click', () => {
@@ -2858,6 +3050,9 @@ async function init() {
       if (Array.isArray(saved.savedScCollections)) {
         state.savedScCollections = saved.savedScCollections;
       }
+      if (Array.isArray(saved.savedYtCollections)) {
+        state.savedYtCollections = saved.savedYtCollections;
+      }
       if (typeof saved.videoMode === 'boolean') {
         state.videoMode = saved.videoMode;
         els.playerStage.classList.toggle('video-mode', state.videoMode);
@@ -2899,8 +3094,8 @@ async function init() {
   window.ytMusicAPI
     .getAccountStatus()
     .then((info) => {
-      if (info && info.signedIn) {
-        state.account = info;
+      if (info) {
+        state.account = { ...state.account, ...info };
         renderAccountUI();
       }
     })

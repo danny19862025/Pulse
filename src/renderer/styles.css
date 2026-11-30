@@ -2857,6 +2857,29 @@ kbd {
   background: linear-gradient(135deg, #ff8800, #ff3300);
 }
 
+.yt-import-card {
+  background: linear-gradient(135deg, rgba(255, 45, 85, 0.12), rgba(168, 85, 247, 0.05));
+  border: 1px solid rgba(255, 45, 85, 0.32);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.yt-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(255, 45, 85, 0.18);
+}
+
+.google-oauth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  margin-top: 4px;
+}
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }

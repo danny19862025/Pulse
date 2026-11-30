@@ -1,322 +1,292 @@
 const crypto = require('crypto');
+const yts = require('yt-search');
 
-const YTM_BASE = 'https://music.youtube.com/youtubei/v1';
-const YTM_ORIGIN = 'https://music.youtube.com';
 const CHROME_UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36';
 
-const YTM_CONTEXT = {
-  client: {
-    clientName: 'WEB_REMIX',
-    clientVersion: '1.20250101.01.00',
-    hl: 'en',
-    gl: 'US',
-  },
-};
+const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const GOOGLE_USERINFO_URL = 'https://www.googleapis.com/oauth2/v3/userinfo';
+const YT_API_BASE = 'https://www.googleapis.com/youtube/v3';
 
-function upgradeThumbnail(url) {
-  if (!url) return '';
-  if (url.includes('googleusercontent.com') || url.includes('yt3.ggpht.com')) {
-    return url.replace(/=w\d+-h\d+[^&]*/, '=w544-h544-l90-rj');
-  }
-  return url;
+const GOOGLE_SCOPES = [
+  'openid',
+  'profile',
+  'email',
+  'https://www.googleapis.com/auth/youtube.readonly',
+].join(' ');
+
+function base64UrlEncode(buf) {
+  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function getRunsText(runs) {
-  if (!Array.isArray(runs)) return '';
-  return runs.map((r) => r.text || '').join('').trim();
+function generateGooglePKCE() {
+  const verifier = base64UrlEncode(crypto.randomBytes(64));
+  const challenge = base64UrlEncode(crypto.createHash('sha256').update(verifier).digest());
+  const state = base64UrlEncode(crypto.randomBytes(16));
+  return { verifier, challenge, state };
 }
 
-function parseDurationToSeconds(text) {
-  if (!text || typeof text !== 'string') return 0;
-  const parts = text
-    .trim()
-    .split(':')
-    .map((p) => Number(p));
-  if (parts.some((n) => Number.isNaN(n))) return 0;
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return 0;
+function buildGoogleAuthorizeUrl(clientId, redirectUri, challenge, state) {
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: GOOGLE_SCOPES,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    access_type: 'offline',
+    prompt: 'consent',
+    state,
+  });
+  return `${GOOGLE_AUTH_URL}?${params.toString()}`;
 }
 
-/**
- * Build authenticated YouTube Music headers from Electron's session cookies.
- * Returns null if the user is not signed in.
- */
-async function getAuthHeaders(electronSession) {
-  if (!electronSession) return null;
-  try {
-    const cookies = await electronSession.cookies.get({ url: YTM_ORIGIN });
-    if (!cookies || cookies.length === 0) return null;
-
-    const sapisidCookie =
-      cookies.find((c) => c.name === 'SAPISID') ||
-      cookies.find((c) => c.name === '__Secure-3PAPISID') ||
-      cookies.find((c) => c.name === '__Secure-1PAPISID');
-
-    if (!sapisidCookie || !sapisidCookie.value) return null;
-
-    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
-    const ts = Math.floor(Date.now() / 1000);
-    const hash = crypto
-      .createHash('sha1')
-      .update(`${ts} ${sapisidCookie.value} ${YTM_ORIGIN}`)
-      .digest('hex');
-
-    return {
-      'Content-Type': 'application/json',
-      'User-Agent': CHROME_UA,
-      Origin: YTM_ORIGIN,
-      Referer: `${YTM_ORIGIN}/`,
-      'X-Origin': YTM_ORIGIN,
-      'X-Goog-AuthUser': '0',
-      Authorization: `SAPISIDHASH ${ts}_${hash}`,
-      Cookie: cookieHeader,
-    };
-  } catch (err) {
-    console.warn('Could not read session cookies:', err.message);
-    return null;
+async function exchangeGoogleCode(clientId, clientSecret, redirectUri, code, codeVerifier) {
+  const body = new URLSearchParams({
+    client_id: clientId,
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: redirectUri,
+    code_verifier: codeVerifier,
+  });
+  if (clientSecret && clientSecret.trim()) {
+    body.set('client_secret', clientSecret.trim());
   }
+
+  const res = await fetch(GOOGLE_TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error_description || data.error || `Google OAuth error (${res.status})`);
+  }
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresAt: Date.now() + (data.expires_in || 3600) * 1000 - 60000,
+  };
 }
 
-async function ytmPost(endpoint, payload, authHeaders) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
-  try {
-    const res = await fetch(`${YTM_BASE}/${endpoint}?prettyPrint=false`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({
-        context: YTM_CONTEXT,
-        ...payload,
-      }),
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`YTM ${endpoint} HTTP ${res.status}`);
-    }
-    return await res.json();
-  } finally {
-    clearTimeout(timeout);
+async function refreshGoogleToken(clientId, clientSecret, refreshToken) {
+  const body = new URLSearchParams({
+    client_id: clientId,
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+  });
+  if (clientSecret && clientSecret.trim()) {
+    body.set('client_secret', clientSecret.trim());
   }
+
+  const res = await fetch(GOOGLE_TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error_description || data.error || 'Could not refresh Google token');
+  }
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token || refreshToken,
+    expiresAt: Date.now() + (data.expires_in || 3600) * 1000 - 60000,
+  };
 }
 
-function findObjectByKey(obj, targetKey) {
-  if (!obj || typeof obj !== 'object') return null;
-  if (Object.prototype.hasOwnProperty.call(obj, targetKey)) {
-    return obj[targetKey];
+async function googleApiFetch(url, accessToken) {
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/json',
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg =
+      data?.error?.message ||
+      data?.error_description ||
+      `Google API error (${res.status})`;
+    throw new Error(msg);
   }
-  if (Array.isArray(obj)) {
-    for (const el of obj) {
-      const found = findObjectByKey(el, targetKey);
-      if (found) return found;
-    }
-  } else {
-    for (const key of Object.keys(obj)) {
-      const found = findObjectByKey(obj[key], targetKey);
-      if (found) return found;
-    }
-  }
-  return null;
+  return data;
 }
 
-async function getAccountInfo(electronSession) {
-  const authHeaders = await getAuthHeaders(electronSession);
-  if (!authHeaders) {
-    return { signedIn: false };
-  }
-
-  try {
-    const data = await ytmPost('account/account_menu', { deviceTheme: 'DEVICE_THEME_SUPPORTED' }, authHeaders);
-    const header = findObjectByKey(data, 'activeAccountHeaderRenderer');
-    if (!header) {
-      // Cookies exist but may be expired
-      return { signedIn: false };
-    }
-
-    const name = getRunsText(header.accountName?.runs) || 'YouTube Account';
-    const handle =
-      getRunsText(header.channelHandle?.runs) ||
-      getRunsText(header.email?.runs) ||
-      '';
-    const thumbs = header.accountPhoto?.thumbnails || [];
-    const avatar = thumbs.length > 0 ? thumbs[thumbs.length - 1].url : '';
-
-    return {
-      signedIn: true,
-      name,
-      handle,
-      avatar,
-    };
-  } catch (err) {
-    console.warn('Account menu check failed:', err.message);
-    return { signedIn: false };
-  }
+async function getGoogleProfile(accessToken) {
+  const info = await googleApiFetch(GOOGLE_USERINFO_URL, accessToken);
+  return {
+    signedIn: true,
+    name: info.name || info.email || 'Google Account',
+    handle: info.email || '',
+    avatar: info.picture || '',
+  };
 }
 
-function collectTwoRowPlaylists(obj, results = [], seen = new Set()) {
-  if (!obj || typeof obj !== 'object') return results;
-  if (obj.musicTwoRowItemRenderer) {
-    const r = obj.musicTwoRowItemRenderer;
-    const browseId = r.navigationEndpoint?.browseEndpoint?.browseId || '';
-    if (browseId && (browseId.startsWith('VL') || browseId.startsWith('MPRE') || browseId === 'LM')) {
-      const normalizedId = browseId === 'LM' ? 'VLLM' : browseId;
-      if (!seen.has(normalizedId)) {
-        seen.add(normalizedId);
-        const title = getRunsText(r.title?.runs) || 'Untitled Playlist';
-        const subtitle = getRunsText(r.subtitle?.runs) || 'Playlist';
-        const thumbs = r.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
-        const rawThumb = thumbs.length > 0 ? thumbs[thumbs.length - 1].url : '';
-        results.push({
-          browseId: normalizedId,
-          title,
-          subtitle,
-          thumbnail: upgradeThumbnail(rawThumb),
-        });
-      }
-    }
-    return results;
-  }
-  if (Array.isArray(obj)) {
-    for (const el of obj) collectTwoRowPlaylists(el, results, seen);
-  } else {
-    for (const key of Object.keys(obj)) {
-      collectTwoRowPlaylists(obj[key], results, seen);
-    }
-  }
-  return results;
+function formatSeconds(seconds) {
+  if (!seconds || !Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const sStr = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sStr}` : `${m}:${sStr}`;
 }
 
-async function getUserPlaylists(electronSession) {
-  const authHeaders = await getAuthHeaders(electronSession);
-  if (!authHeaders) {
-    throw new Error('Not signed in');
-  }
+function parseIsoDuration(iso) {
+  if (!iso || typeof iso !== 'string') return 0;
+  const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i);
+  if (!m) return 0;
+  return (Number(m[1]) || 0) * 3600 + (Number(m[2]) || 0) * 60 + (Number(m[3]) || 0);
+}
 
-  const data = await ytmPost('browse', { browseId: 'FEmusic_liked_playlists' }, authHeaders);
-  const playlists = collectTwoRowPlaylists(data);
-
-  // Always ensure "Liked Music" (VLLM) is easy to access at the top if not already present
-  if (!playlists.some((p) => p.browseId === 'VLLM')) {
-    playlists.unshift({
-      browseId: 'VLLM',
-      title: 'Your Likes (YouTube Music)',
-      subtitle: 'Auto playlist',
-      thumbnail: '',
-    });
+function pickYtThumb(thumbs, videoId = '') {
+  if (thumbs) {
+    return (
+      thumbs.maxres?.url ||
+      thumbs.standard?.url ||
+      thumbs.high?.url ||
+      thumbs.medium?.url ||
+      thumbs.default?.url ||
+      ''
+    );
   }
+  return videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '';
+}
+
+async function getGoogleYouTubePlaylists(accessToken) {
+  const url = `${YT_API_BASE}/playlists?part=snippet,contentDetails&mine=true&maxResults=50`;
+  const data = await googleApiFetch(url, accessToken);
+  const items = Array.isArray(data.items) ? data.items : [];
+
+  const playlists = items.map((pl) => ({
+    browseId: pl.id,
+    title: pl.snippet?.title || 'Untitled Playlist',
+    subtitle: `${pl.contentDetails?.itemCount ?? 0} tracks`,
+    thumbnail: pickYtThumb(pl.snippet?.thumbnails),
+  }));
+
+  playlists.unshift({
+    browseId: '__liked__',
+    title: 'Liked Music & Videos (YouTube)',
+    subtitle: 'Your YouTube liked items',
+    thumbnail: '',
+  });
 
   return playlists;
 }
 
-function parsePlaylistTrack(renderer) {
-  if (!renderer) return null;
-  let videoId =
-    renderer.playlistItemData?.videoId ||
-    renderer.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer
-      ?.playNavigationEndpoint?.watchEndpoint?.videoId ||
-    null;
-
-  const flexColumns = renderer.flexColumns || [];
-  const titleRuns = flexColumns[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
-  if (!videoId) {
-    for (const run of titleRuns) {
-      const id = run.navigationEndpoint?.watchEndpoint?.videoId;
-      if (id) {
-        videoId = id;
-        break;
-      }
-    }
+async function getGoogleYouTubePlaylistTracks(accessToken, playlistId) {
+  if (playlistId === '__liked__') {
+    const url = `${YT_API_BASE}/videos?part=snippet,contentDetails&myRating=like&maxResults=50`;
+    const data = await googleApiFetch(url, accessToken);
+    const items = Array.isArray(data.items) ? data.items : [];
+    return items.map((v) => {
+      const secs = parseIsoDuration(v.contentDetails?.duration);
+      return {
+        videoId: v.id,
+        title: v.snippet?.title || 'Untitled',
+        artist: (v.snippet?.channelTitle || 'YouTube').replace(/\s*-\s*Topic$/i, ''),
+        album: '',
+        duration: formatSeconds(secs),
+        durationSeconds: secs,
+        thumbnail: pickYtThumb(v.snippet?.thumbnails, v.id),
+        source: 'library',
+      };
+    });
   }
-  if (!videoId) return null;
 
-  const title = getRunsText(titleRuns) || 'Untitled';
-  const col1Runs = flexColumns[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
-  const col2Runs = flexColumns[2]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
-  const artist = getRunsText(col1Runs).split('•')[0].trim() || 'YouTube Music';
-  const album = getRunsText(col2Runs) || '';
+  const url = `${YT_API_BASE}/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(
+    playlistId
+  )}&maxResults=50`;
+  const data = await googleApiFetch(url, accessToken);
+  const items = Array.isArray(data.items) ? data.items : [];
 
-  const fixedCols = renderer.fixedColumns || [];
-  const durText = getRunsText(fixedCols[0]?.musicResponsiveListItemFixedColumnRenderer?.text?.runs);
-  const duration = /^\d{1,2}:\d{2}(:\d{2})?$/.test(durText) ? durText : '0:00';
-
-  const thumbs = renderer.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
-  const rawThumb =
-    thumbs.length > 0
-      ? thumbs[thumbs.length - 1].url
-      : `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-
-  return {
-    videoId,
-    title,
-    artist,
-    album,
-    duration,
-    durationSeconds: parseDurationToSeconds(duration),
-    thumbnail: upgradeThumbnail(rawThumb),
-    source: 'library',
-  };
+  return items
+    .map((item) => {
+      const videoId = item.contentDetails?.videoId || item.snippet?.resourceId?.videoId;
+      if (!videoId) return null;
+      const title = item.snippet?.title || 'Untitled';
+      if (title === 'Deleted video' || title === 'Private video') return null;
+      return {
+        videoId,
+        title,
+        artist: (
+          item.snippet?.videoOwnerChannelTitle ||
+          item.snippet?.channelTitle ||
+          'YouTube'
+        ).replace(/\s*-\s*Topic$/i, ''),
+        album: '',
+        duration: '0:00',
+        durationSeconds: 0,
+        thumbnail: pickYtThumb(item.snippet?.thumbnails, videoId),
+        source: 'library',
+      };
+    })
+    .filter(Boolean);
 }
 
-function collectPlaylistTracks(obj, results = [], seen = new Set()) {
-  if (!obj || typeof obj !== 'object') return results;
-  if (obj.musicResponsiveListItemRenderer) {
-    const item = parsePlaylistTrack(obj.musicResponsiveListItemRenderer);
-    if (item && !seen.has(item.videoId)) {
-      seen.add(item.videoId);
-      results.push(item);
-    }
-    return results;
+/* ==================== Public YouTube / YTMusic Playlist Importer (Guest Mode) ==================== */
+function parseYoutubePlaylistId(input) {
+  if (!input || typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  if (/^(PL|OLAK5uy_|RDCLAK5uy_|UU|FL)[a-zA-Z0-9_-]{10,}$/.test(trimmed)) {
+    return trimmed;
   }
-  if (Array.isArray(obj)) {
-    for (const el of obj) collectPlaylistTracks(el, results, seen);
-  } else {
-    for (const key of Object.keys(obj)) {
-      collectPlaylistTracks(obj[key], results, seen);
-    }
-  }
-  return results;
-}
-
-async function getPlaylistTracks(electronSession, browseId) {
-  const authHeaders = await getAuthHeaders(electronSession);
-  if (!authHeaders) {
-    throw new Error('Not signed in');
-  }
-  const normalizedId = browseId.startsWith('VL') ? browseId : `VL${browseId}`;
-  const data = await ytmPost('browse', { browseId: normalizedId }, authHeaders);
-  return collectPlaylistTracks(data);
-}
-
-async function signOut(electronSession) {
-  if (!electronSession) return true;
   try {
-    const allCookies = await electronSession.cookies.get({});
-    const domains = ['google.com', 'youtube.com', 'googleapis.com', 'gstatic.com'];
-    for (const cookie of allCookies) {
-      const domain = (cookie.domain || '').replace(/^\./, '');
-      if (domains.some((d) => domain === d || domain.endsWith(`.${d}`))) {
-        const protocol = cookie.secure ? 'https://' : 'http://';
-        const url = `${protocol}${domain}${cookie.path || '/'}`;
-        try {
-          await electronSession.cookies.remove(url, cookie.name);
-        } catch {
-          // Ignore individual removal failures
-        }
-      }
+    const u = new URL(trimmed);
+    const host = u.hostname.replace(/^www\./, '').replace(/^m\./, '').replace(/^music\./, '');
+    if (host === 'youtube.com' || host === 'youtu.be') {
+      const list = u.searchParams.get('list');
+      if (list && list.length >= 10) return list;
     }
-    return true;
-  } catch (err) {
-    console.warn('Error clearing auth cookies:', err.message);
-    return false;
+  } catch {
+    return null;
   }
+  return null;
+}
+
+async function importPublicYoutubePlaylist(input) {
+  const listId = parseYoutubePlaylistId(input);
+  if (!listId) {
+    throw new Error('Paste a valid YouTube or YouTube Music playlist URL (containing ?list=...).');
+  }
+  const list = await yts({ listId });
+  if (!list || !Array.isArray(list.videos) || list.videos.length === 0) {
+    throw new Error('Could not load tracks from this playlist. Make sure it is Public or Unlisted.');
+  }
+  const tracks = list.videos.map((v) => ({
+    videoId: v.videoId,
+    title: v.title || 'Untitled',
+    artist: ((v.author && v.author.name) || 'YouTube').replace(/\s*-\s*Topic$/i, ''),
+    album: list.title || '',
+    duration: v.duration?.timestamp || formatSeconds(v.duration?.seconds || 0),
+    durationSeconds: v.duration?.seconds || 0,
+    thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
+    source: 'ytmusic',
+  }));
+  return {
+    entity: {
+      id: listId,
+      title: list.title || 'YouTube Playlist',
+      subtitle: `${(list.author && list.author.name) || 'YouTube'} · ${tracks.length} tracks`,
+      thumbnail: list.thumbnail || tracks[0].thumbnail || '',
+      url: `https://music.youtube.com/playlist?list=${listId}`,
+    },
+    tracks,
+  };
 }
 
 module.exports = {
   CHROME_UA,
-  getAuthHeaders,
-  getAccountInfo,
-  getUserPlaylists,
-  getPlaylistTracks,
-  signOut,
+  generateGooglePKCE,
+  buildGoogleAuthorizeUrl,
+  exchangeGoogleCode,
+  refreshGoogleToken,
+  getGoogleProfile,
+  getGoogleYouTubePlaylists,
+  getGoogleYouTubePlaylistTracks,
+  parseYoutubePlaylistId,
+  importPublicYoutubePlaylist,
 };
