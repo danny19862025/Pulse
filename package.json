@@ -1,7 +1,8 @@
 {
-  "name": "yt-music-player",
+  "name": "pulse",
+  "productName": "Pulse",
   "version": "1.0.0",
-  "description": "Standalone YouTube Music desktop player with instant search",
+  "description": "Pulse — Multi-platform desktop music player for YouTube Music, Spotify, Apple Music, and SoundCloud",
   "main": "src/main.js",
   "scripts": {
     "start": "electron ."

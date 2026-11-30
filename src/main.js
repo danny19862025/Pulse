@@ -40,6 +40,8 @@ const {
   searchSoundCloud,
 } = require('./soundcloud');
 
+// Set clean application name for desktop integration & userData
+app.setName('Pulse');
 // Allow seamless autoplay when clicking tracks or advancing queue
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -283,12 +285,17 @@ async function createWindow() {
   const origin = await startRendererServer();
   configureSessionHeaders();
 
+  const pngIcon = path.join(__dirname, '..', 'assets', 'pulse.png');
+  const svgIcon = path.join(__dirname, '..', 'assets', 'pulse.svg');
+  const appIcon = fs.existsSync(pngIcon) ? pngIcon : fs.existsSync(svgIcon) ? svgIcon : undefined;
+
   mainWindow = new BrowserWindow({
     width: 1180,
     height: 760,
     minWidth: 820,
     minHeight: 560,
-    title: 'Pulse — YouTube Music Player',
+    title: 'Pulse',
+    icon: appIcon,
     backgroundColor: '#0b0b0f',
     autoHideMenuBar: true,
     show: false,

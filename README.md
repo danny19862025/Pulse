@@ -1,6 +1,6 @@
-# Pulse — Multi-Platform Desktop Music Player
+# Pulse
 
-A fast, standalone Electron desktop app for **YouTube Music**, **Spotify**, **Apple Music**, and **SoundCloud** in dedicated, conflict-free workspaces with a unified player and live 10-band equalizer.
+A fast, standalone Electron desktop music player for **YouTube Music**, **Spotify**, **Apple Music**, and **SoundCloud** in dedicated, conflict-free workspaces with a unified player and live 10-band equalizer.
 
 ## Features
 - **Platform Picker First Page**: Choose **YouTube Music**, **Spotify**, **Apple Music**, or **SoundCloud** when launching Pulse (or click **Switch Platform** anytime) while your music keeps playing uninterrupted in the bottom bar.
@@ -21,10 +21,16 @@ A fast, standalone Electron desktop app for **YouTube Music**, **Spotify**, **Ap
   - `M` — Mute / Unmute
   - Hardware media keys (`MediaPlayPause`, `MediaNextTrack`, `MediaPreviousTrack`)
 
-## Running the App
+## Running & Installing on Arch Linux
 ```bash
 npm install
 npm start
+```
+
+To install **Pulse** as a desktop app (`pulse` command + app launcher icon):
+```bash
+chmod +x install-linux.sh
+./install-linux.sh
 ```
 
 > Note: On npm 11+, if Electron's postinstall script is blocked, run `node node_modules/electron/install.js` once to download the Electron runtime.
