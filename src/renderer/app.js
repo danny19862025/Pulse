@@ -218,6 +218,7 @@ const els = {
   volIconOn: document.getElementById('vol-icon-on'),
   volIconOff: document.getElementById('vol-icon-off'),
   volumeSlider: document.getElementById('volume-slider'),
+  volumePercent: document.getElementById('volume-percent'),
   toastContainer: document.getElementById('toast-container'),
 };
 
@@ -389,7 +390,7 @@ window.onYouTubeIframeAPIReady = function () {
 
 function onPlayerReady() {
   ytReady = true;
-  ytPlayer.setVolume(state.muted ? 0 : state.volume);
+  applyVolume();
   if (pendingVideoId) {
     const id = pendingVideoId;
     pendingVideoId = null;
@@ -409,6 +410,7 @@ function onPlayerStateChange(event) {
     updateMediaSession();
     renderTrackPlayingHighlights();
     renderQueue();
+    applyVolume();
     if (state.eq.enabled) {
       applyEQToPlayer();
     }
@@ -606,7 +608,7 @@ async function loadAndPlayTrack(track, opts = {}) {
 
   if (ytReady && ytPlayer) {
     ytPlayer.loadVideoById(track.videoId);
-    ytPlayer.setVolume(state.muted ? 0 : state.volume);
+    applyVolume();
   } else {
     pendingVideoId = track.videoId;
   }
@@ -2662,16 +2664,37 @@ function bindEvents() {
   });
 
   // Volume & Mute
-  els.volumeSlider.addEventListener('input', () => {
+  const onVolumeSliderChange = () => {
     state.volume = Number(els.volumeSlider.value);
     state.muted = state.volume === 0;
     applyVolume();
     scheduleSave();
-  });
+  };
+  els.volumeSlider.addEventListener('input', onVolumeSliderChange);
+  els.volumeSlider.addEventListener('change', onVolumeSliderChange);
+
+  // Scroll wheel over volume control adjusts volume smoothly
+  els.volumeSlider.parentElement.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const step = e.deltaY < 0 ? 5 : -5;
+      const base = state.muted ? 0 : state.volume;
+      state.volume = Math.max(0, Math.min(100, base + step));
+      state.muted = state.volume === 0;
+      applyVolume();
+      scheduleSave();
+    },
+    { passive: false }
+  );
 
   els.muteBtn.addEventListener('click', () => {
     state.muted = !state.muted;
+    if (!state.muted && state.volume === 0) {
+      state.volume = 50;
+    }
     applyVolume();
+    scheduleSave();
   });
 
   // Seek bar interaction
@@ -2768,11 +2791,31 @@ function bindEvents() {
 }
 
 function applyVolume() {
-  els.volumeSlider.value = String(state.muted ? 0 : state.volume);
-  els.volIconOn.classList.toggle('hidden', state.muted || state.volume === 0);
-  els.volIconOff.classList.toggle('hidden', !(state.muted || state.volume === 0));
+  const effective = state.muted ? 0 : Math.max(0, Math.min(100, Number(state.volume) || 0));
+  els.volumeSlider.value = String(effective);
+  if (els.volumePercent) {
+    els.volumePercent.textContent = `${effective}%`;
+  }
+  els.volIconOn.classList.toggle('hidden', effective === 0);
+  els.volIconOff.classList.toggle('hidden', effective > 0);
+
   if (ytReady && ytPlayer) {
-    ytPlayer.setVolume(state.muted ? 0 : state.volume);
+    try {
+      if (effective === 0) {
+        if (typeof ytPlayer.mute === 'function') ytPlayer.mute();
+        if (typeof ytPlayer.setVolume === 'function') ytPlayer.setVolume(0);
+      } else {
+        if (typeof ytPlayer.unMute === 'function') ytPlayer.unMute();
+        if (typeof ytPlayer.setVolume === 'function') ytPlayer.setVolume(effective);
+      }
+    } catch {
+      // Fallback handled by direct iframe volume IPC below
+    }
+  }
+
+  // Directly control the YouTube <video> element & Web Audio masterGain so volume works reliably with or without EQ
+  if (window.ytMusicAPI && typeof window.ytMusicAPI.setVolume === 'function') {
+    window.ytMusicAPI.setVolume(effective).catch(() => {});
   }
 }
 

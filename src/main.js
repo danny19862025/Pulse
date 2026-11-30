@@ -834,6 +834,12 @@ ipcMain.handle('eq:apply', async (_event, eqConfig) => {
         limiter.attack.value = 0.003;
         limiter.release.value = 0.15;
 
+        const masterGain = ctx.createGain();
+        const curVol = typeof window.__pulseVolume === 'number' ? window.__pulseVolume : Math.round((video.volume || 0.85) * 100);
+        masterGain.gain.value = curVol <= 0 ? 0 : Math.pow(curVol / 100, 1.4);
+        video.volume = 1;
+        video.muted = curVol <= 0;
+
         let node = source;
         node.connect(preamp);
         node = preamp;
@@ -842,9 +848,10 @@ ipcMain.handle('eq:apply', async (_event, eqConfig) => {
           node = f;
         }
         node.connect(limiter);
-        limiter.connect(ctx.destination);
+        limiter.connect(masterGain);
+        masterGain.connect(ctx.destination);
 
-        window.__pulseEQ = { ctx, video, source, preamp, filters, limiter };
+        window.__pulseEQ = { ctx, video, source, preamp, filters, limiter, masterGain };
       }
 
       const eq = window.__pulseEQ;
@@ -871,6 +878,52 @@ ipcMain.handle('eq:apply', async (_event, eqConfig) => {
     return await ytFrame.executeJavaScript(script, true);
   } catch (err) {
     return { applied: false, reason: err.message };
+  }
+});
+
+ipcMain.handle('audio:setVolume', async (_event, volume) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  const vol = Math.max(0, Math.min(100, Number(volume) || 0));
+  const frames = mainWindow.webContents.mainFrame?.frames || [];
+  const ytFrame = frames.find((f) => {
+    try {
+      return (
+        f.url &&
+        (f.url.includes('youtube.com/embed') || f.url.includes('youtube-nocookie.com/embed'))
+      );
+    } catch {
+      return false;
+    }
+  });
+  if (!ytFrame) return false;
+
+  const script = `(() => {
+    const vol = ${vol};
+    window.__pulseVolume = vol;
+    const video = document.querySelector('video');
+    if (window.__pulseEQ && window.__pulseEQ.masterGain) {
+      const eq = window.__pulseEQ;
+      if (eq.ctx.state === 'suspended') eq.ctx.resume().catch(() => {});
+      const linear = vol <= 0 ? 0 : Math.pow(vol / 100, 1.4);
+      eq.masterGain.gain.setTargetAtTime(linear, eq.ctx.currentTime, 0.015);
+      if (video) {
+        video.volume = 1;
+        video.muted = vol <= 0;
+      }
+      return true;
+    }
+    if (video) {
+      video.muted = vol <= 0;
+      video.volume = vol / 100;
+      return true;
+    }
+    return false;
+  })()`;
+
+  try {
+    return await ytFrame.executeJavaScript(script, true);
+  } catch {
+    return false;
   }
 });
 

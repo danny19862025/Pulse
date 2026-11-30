@@ -1863,9 +1863,18 @@ kbd {
 }
 
 .volume-slider {
-  width: 88px;
+  width: 92px;
+  height: 18px;
   accent-color: var(--accent);
   cursor: pointer;
+}
+
+.volume-percent {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+  text-align: right;
 }
 
 /* Shared Icon Button */

@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('ytMusicAPI', {
   resolveTrack: (track) => ipcRenderer.invoke('track:resolve', track),
 
   applyEQ: (eqConfig) => ipcRenderer.invoke('eq:apply', eqConfig),
+  setVolume: (volume) => ipcRenderer.invoke('audio:setVolume', volume),
   getAppInfo: () => ipcRenderer.invoke('app:info'),
   openSettingsFolder: () => ipcRenderer.invoke('shell:openSettingsFolder'),
   loadState: () => ipcRenderer.invoke('store:load'),
