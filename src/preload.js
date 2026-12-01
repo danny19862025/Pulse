@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('ytMusicAPI', {
   loadState: () => ipcRenderer.invoke('store:load'),
   saveState: (state) => ipcRenderer.invoke('store:save', state),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  openBrowserApp: (url) => ipcRenderer.invoke('shell:openBrowserApp', url),
   onMediaCommand: (callback) => {
     const handler = (_event, command) => callback(command);
     ipcRenderer.on('media:command', handler);
@@ -52,5 +53,10 @@ contextBridge.exposeInMainWorld('ytMusicAPI', {
     const handler = (_event, info) => callback(info);
     ipcRenderer.on('auth:updated', handler);
     return () => ipcRenderer.removeListener('auth:updated', handler);
+  },
+  onWebviewOpenedRealBrowser: (callback) => {
+    const handler = (_event, info) => callback(info);
+    ipcRenderer.on('webview:openedRealBrowser', handler);
+    return () => ipcRenderer.removeListener('webview:openedRealBrowser', handler);
   },
 });

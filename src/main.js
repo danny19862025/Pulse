@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, globalShortcut, shell, session, webContents } = require('electron');
+const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -246,6 +247,42 @@ function configureSessionHeaders() {
       callback({ requestHeaders: headers });
     }
   );
+}
+
+function findRealChromiumBrowser() {
+  const candidates = [
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/brave',
+    '/usr/bin/brave-browser',
+    '/usr/bin/vivaldi',
+  ];
+  for (const bin of candidates) {
+    if (fs.existsSync(bin)) return bin;
+  }
+  return null;
+}
+
+function openInRealBrowserAppWindow(url) {
+  if (typeof url !== 'string' || (!url.startsWith('https://') && !url.startsWith('http://'))) {
+    return { launched: false };
+  }
+  const browserBin = findRealChromiumBrowser();
+  if (browserBin) {
+    try {
+      const child = spawn(browserBin, [`--app=${url}`], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+      return { launched: true, mode: 'app-window', browser: path.basename(browserBin) };
+    } catch {
+      // Fallback to default system browser below
+    }
+  }
+  shell.openExternal(url);
+  return { launched: true, mode: 'browser', browser: 'system' };
 }
 
 function registerMediaShortcuts() {
@@ -515,9 +552,28 @@ async function createWindow() {
 
   mainWindow.webContents.on('did-attach-webview', (_event, guestWebContents) => {
     guestWebContents.setUserAgent(CHROME_UA);
+
+    // Google blocks sign-in inside embedded Electron webviews; redirect sign-in to a real Chrome app window
+    const handleGoogleAuthAttempt = (event, url) => {
+      if (
+        typeof url === 'string' &&
+        (url.startsWith('https://accounts.google.com/') ||
+          url.includes('youtube.com/signin'))
+      ) {
+        event.preventDefault();
+        const res = openInRealBrowserAppWindow('https://music.youtube.com/');
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('webview:openedRealBrowser', res);
+        }
+      }
+    };
+
+    guestWebContents.on('will-navigate', handleGoogleAuthAttempt);
+    guestWebContents.on('will-redirect', handleGoogleAuthAttempt);
+
     guestWebContents.setWindowOpenHandler(({ url }) => {
       if (url.startsWith('https://') || url.startsWith('http://')) {
-        shell.openExternal(url);
+        openInRealBrowserAppWindow(url);
       }
       return { action: 'deny' };
     });
@@ -1192,6 +1248,10 @@ ipcMain.handle('shell:openExternal', (_event, url) => {
     return shell.openExternal(url);
   }
   return false;
+});
+
+ipcMain.handle('shell:openBrowserApp', (_event, url) => {
+  return openInRealBrowserAppWindow(url);
 });
 
 app.whenReady().then(async () => {

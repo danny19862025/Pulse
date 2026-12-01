@@ -100,6 +100,7 @@ const els = {
   ytwebForwardBtn: document.getElementById('ytweb-forward-btn'),
   ytwebReloadBtn: document.getElementById('ytweb-reload-btn'),
   ytwebHomeBtn: document.getElementById('ytweb-home-btn'),
+  ytwebChromeAppBtn: document.getElementById('ytweb-chrome-app-btn'),
   ytwebEqBtn: document.getElementById('ytweb-eq-btn'),
   ytwebSwitchApiBtn: document.getElementById('ytweb-switch-api-btn'),
   homeEqBtn: document.getElementById('home-eq-btn'),
@@ -2809,6 +2810,24 @@ function bindEvents() {
   els.ytwebHomeBtn.addEventListener('click', () => {
     if (els.ytmWebview) els.ytmWebview.loadURL('https://music.youtube.com');
   });
+  els.ytwebChromeAppBtn.addEventListener('click', async () => {
+    pauseYtmWebview();
+    pauseApiPlayer();
+    const res = await window.ytMusicAPI.openBrowserApp('https://music.youtube.com/');
+    if (res && res.launched) {
+      showToast(`Opened YouTube Music in ${res.browser || 'your browser'} for Google sign-in`);
+    }
+  });
+
+  if (window.ytMusicAPI.onWebviewOpenedRealBrowser) {
+    window.ytMusicAPI.onWebviewOpenedRealBrowser((res) => {
+      showToast(
+        `Google blocks embedded sign-in — opened YouTube Music in ${
+          (res && res.browser) || 'your real browser'
+        }!`
+      );
+    });
+  }
 
   if (els.ytmWebview) {
     els.ytmWebview.addEventListener('media-started-playing', () => {
