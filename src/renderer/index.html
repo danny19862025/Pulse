@@ -58,11 +58,11 @@
             </div>
             <div class="platform-card-body">
               <h2>YouTube Music</h2>
-              <p>Choose the full official <strong>YouTube Music Web</strong> player or Pulse's fast <strong>API Mode</strong> — both with live 10-band EQ.</p>
+              <p>Use Pulse's native <strong>API Mode</strong> (in-app sign-in, playlists &amp; EQ) or browse <strong>YT Web (Guest)</strong> with live EQ.</p>
             </div>
             <div class="platform-dual-actions">
-              <button type="button" class="dual-btn primary-ytm" id="choose-ytm-web-btn">1. YouTube Music Web</button>
-              <button type="button" class="dual-btn secondary-ytm" id="choose-ytm-api-btn">2. API Mode</button>
+              <button type="button" class="dual-btn primary-ytm" id="choose-ytm-api-btn">1. Pulse API</button>
+              <button type="button" class="dual-btn secondary-ytm" id="choose-ytm-web-btn">2. YT Web (Guest)</button>
             </div>
           </div>
 
@@ -183,10 +183,10 @@
           <span>Switch Platform</span>
         </button>
 
-        <!-- YouTube Music Mode Switcher: 1. Web vs 2. API -->
+        <!-- YouTube Music Mode Switcher: API (Signed In) vs YT Web (Guest) -->
         <div class="ytm-mode-switcher" id="ytm-mode-switcher" role="tablist" aria-label="YouTube Music mode">
-          <button class="ytm-mode-tab active" id="ytm-mode-web-btn" data-ytm-mode="web">1. YT Web</button>
-          <button class="ytm-mode-tab" id="ytm-mode-api-btn" data-ytm-mode="api">2. API</button>
+          <button class="ytm-mode-tab active" id="ytm-mode-api-btn" data-ytm-mode="api">1. API</button>
+          <button class="ytm-mode-tab" id="ytm-mode-web-btn" data-ytm-mode="web">2. YT Web</button>
         </div>
 
         <nav class="nav-list" aria-label="Primary">
@@ -354,12 +354,12 @@
             </div>
             <div class="ytm-web-badge">
               <span class="ytm-web-dot"></span>
-              <span>YouTube Music Web · Live EQ Active</span>
+              <span>YouTube Music Web (Guest) · Live EQ Active</span>
             </div>
             <div class="ytm-web-right-btns">
-              <button class="search-submit small-btn" id="ytweb-chrome-app-btn" title="Open YouTube Music in a real standalone Chrome app window where Google Sign-In works natively">Sign in / Chrome App</button>
+              <button class="search-submit small-btn" id="ytweb-signin-api-btn" title="Switch to Pulse API Mode to sign in and sync playlists inside Pulse">Sign in (Pulse API)</button>
               <button class="secondary-btn small-btn" id="ytweb-eq-btn">EQ</button>
-              <button class="secondary-btn small-btn" id="ytweb-switch-api-btn">Switch to API Mode</button>
+              <button class="secondary-btn small-btn" id="ytweb-switch-api-btn">API Mode</button>
             </div>
           </div>
           <webview

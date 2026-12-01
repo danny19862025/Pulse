@@ -110,22 +110,32 @@ function startRendererServer() {
               sendCallbackPage(
                 200,
                 `Signed in to Pulse as ${String(outcome.name || 'Google Account').replace(/</g, '&lt;')}!`,
-                'You can close this browser tab and return to Pulse.'
+                'Your account is now connected inside Pulse. You can close this browser tab.'
               );
             } else {
+              const errMsg = String(
+                (outcome && outcome.error) || 'Please return to Pulse and try again.'
+              );
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('auth:error', errMsg);
+              }
               sendCallbackPage(
                 400,
                 'Could not complete Google sign-in',
-                String((outcome && outcome.error) || 'Please return to Pulse and try again.').replace(/</g, '&lt;'),
+                errMsg.replace(/</g, '&lt;'),
                 true
               );
             }
           })
           .catch((err) => {
+            const errMsg = String((err && err.message) || err || 'Unknown error');
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send('auth:error', errMsg);
+            }
             sendCallbackPage(
               500,
               'Could not complete Google sign-in',
-              String((err && err.message) || err || 'Unknown error').replace(/</g, '&lt;'),
+              errMsg.replace(/</g, '&lt;'),
               true
             );
           });
@@ -327,6 +337,7 @@ function saveGoogleAuth(data) {
       if (fs.existsSync(file)) fs.unlinkSync(file);
       return true;
     }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf-8');
     return true;
   } catch (err) {
@@ -553,7 +564,7 @@ async function createWindow() {
   mainWindow.webContents.on('did-attach-webview', (_event, guestWebContents) => {
     guestWebContents.setUserAgent(CHROME_UA);
 
-    // Google blocks sign-in inside embedded Electron webviews; redirect sign-in to a real Chrome app window
+    // Google blocks sign-in inside embedded Electron webviews; route sign-in cleanly to Pulse's in-app API sign-in page
     const handleGoogleAuthAttempt = (event, url) => {
       if (
         typeof url === 'string' &&
@@ -561,9 +572,8 @@ async function createWindow() {
           url.includes('youtube.com/signin'))
       ) {
         event.preventDefault();
-        const res = openInRealBrowserAppWindow('https://music.youtube.com/');
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('webview:openedRealBrowser', res);
+          mainWindow.webContents.send('webview:needsInAppSignIn');
         }
       }
     };
@@ -573,7 +583,7 @@ async function createWindow() {
 
     guestWebContents.setWindowOpenHandler(({ url }) => {
       if (url.startsWith('https://') || url.startsWith('http://')) {
-        openInRealBrowserAppWindow(url);
+        shell.openExternal(url);
       }
       return { action: 'deny' };
     });

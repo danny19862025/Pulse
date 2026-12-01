@@ -115,12 +115,41 @@ async function googleApiFetch(url, accessToken) {
 }
 
 async function getGoogleProfile(accessToken) {
-  const info = await googleApiFetch(GOOGLE_USERINFO_URL, accessToken);
+  try {
+    const info = await googleApiFetch(GOOGLE_USERINFO_URL, accessToken);
+    if (info && (info.name || info.email)) {
+      return {
+        signedIn: true,
+        name: info.name || info.email || 'Google Account',
+        handle: info.email || '',
+        avatar: info.picture || '',
+      };
+    }
+  } catch (err) {
+    console.warn('Google userinfo fallback to YouTube channel:', err.message);
+  }
+
+  // Fallback to YouTube Data API channels?mine=true
+  try {
+    const ch = await googleApiFetch(`${YT_API_BASE}/channels?part=snippet&mine=true`, accessToken);
+    const snippet = ch?.items?.[0]?.snippet;
+    if (snippet) {
+      return {
+        signedIn: true,
+        name: snippet.title || 'YouTube Account',
+        handle: snippet.customUrl || '',
+        avatar: pickYtThumb(snippet.thumbnails),
+      };
+    }
+  } catch (err) {
+    console.warn('YouTube channel profile fallback failed:', err.message);
+  }
+
   return {
     signedIn: true,
-    name: info.name || info.email || 'Google Account',
-    handle: info.email || '',
-    avatar: info.picture || '',
+    name: 'Google Account',
+    handle: 'Signed in',
+    avatar: '',
   };
 }
 

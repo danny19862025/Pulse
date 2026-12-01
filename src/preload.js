@@ -54,9 +54,14 @@ contextBridge.exposeInMainWorld('ytMusicAPI', {
     ipcRenderer.on('auth:updated', handler);
     return () => ipcRenderer.removeListener('auth:updated', handler);
   },
-  onWebviewOpenedRealBrowser: (callback) => {
-    const handler = (_event, info) => callback(info);
-    ipcRenderer.on('webview:openedRealBrowser', handler);
-    return () => ipcRenderer.removeListener('webview:openedRealBrowser', handler);
+  onAuthError: (callback) => {
+    const handler = (_event, msg) => callback(msg);
+    ipcRenderer.on('auth:error', handler);
+    return () => ipcRenderer.removeListener('auth:error', handler);
+  },
+  onWebviewNeedsInAppSignIn: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('webview:needsInAppSignIn', handler);
+    return () => ipcRenderer.removeListener('webview:needsInAppSignIn', handler);
   },
 });
