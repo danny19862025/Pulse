@@ -16,8 +16,10 @@ const EQ_PRESETS = {
 };
 
 const state = {
-  platform: null, // null (Platform Picker) | 'ytmusic' | 'spotify'
-  view: 'discover', // 'discover' | 'liked' | 'history' | 'playlists' | 'spotify' | 'settings' | 'about'
+  platform: null, // null (Platform Picker) | 'ytmusic' | 'spotify' | 'apple' | 'soundcloud'
+  ytmMode: 'web', // 'web' (Option 1: YouTube Music Web) | 'api' (Option 2: Pulse API)
+  ytmWebPlaying: false,
+  view: 'discover', // 'ytweb' | 'discover' | 'liked' | 'history' | 'playlists' | 'spotify' | 'apple' | 'soundcloud' | 'settings' | 'about'
   settingsTab: 'eq', // 'eq' | 'general' | 'about'
   searchMode: 'songs', // 'songs' | 'videos'
   lastQuery: '',
@@ -72,6 +74,7 @@ let progressTimer = null;
 let isSeeking = false;
 let saveDebounce = null;
 let loadSequenceId = 0;
+let ytmWebLoaded = false;
 
 // DOM Refs
 const els = {
@@ -84,9 +87,21 @@ const els = {
   sidebarPlatformSub: document.getElementById('sidebar-platform-sub'),
   switchPlatformBtn: document.getElementById('switch-platform-btn'),
   chooseYtmBtn: document.getElementById('choose-ytm-btn'),
+  chooseYtmWebBtn: document.getElementById('choose-ytm-web-btn'),
+  chooseYtmApiBtn: document.getElementById('choose-ytm-api-btn'),
   chooseSpotifyBtn: document.getElementById('choose-spotify-btn'),
   chooseAppleBtn: document.getElementById('choose-apple-btn'),
   chooseScBtn: document.getElementById('choose-sc-btn'),
+  ytmModeWebBtn: document.getElementById('ytm-mode-web-btn'),
+  ytmModeApiBtn: document.getElementById('ytm-mode-api-btn'),
+  ytmWebPane: document.getElementById('ytm-web-pane'),
+  ytmWebview: document.getElementById('ytm-webview'),
+  ytwebBackBtn: document.getElementById('ytweb-back-btn'),
+  ytwebForwardBtn: document.getElementById('ytweb-forward-btn'),
+  ytwebReloadBtn: document.getElementById('ytweb-reload-btn'),
+  ytwebHomeBtn: document.getElementById('ytweb-home-btn'),
+  ytwebEqBtn: document.getElementById('ytweb-eq-btn'),
+  ytwebSwitchApiBtn: document.getElementById('ytweb-switch-api-btn'),
   homeEqBtn: document.getElementById('home-eq-btn'),
   homeAboutBtn: document.getElementById('home-about-btn'),
   homeYtmStatus: document.getElementById('home-ytm-status'),
@@ -609,6 +624,7 @@ async function loadAndPlayTrack(track, opts = {}) {
   }
 
   if (ytReady && ytPlayer) {
+    pauseYtmWebview();
     ytPlayer.loadVideoById(track.videoId);
     applyVolume();
   } else {
@@ -915,7 +931,9 @@ function renderAccountUI() {
 function openSignInPage() {
   state.activePlaylist = null;
   if (state.platform !== 'ytmusic') {
-    selectPlatform('ytmusic', 'playlists');
+    selectPlatform('ytmusic', 'playlists', 'api');
+  } else if (state.ytmMode !== 'api') {
+    setYtmMode('api', 'playlists');
   } else {
     switchView('playlists');
   }
@@ -1430,13 +1448,86 @@ function renderOpenedPlaylist() {
 }
 
 /* ==================== Platform Picker & Workspace Switching ==================== */
+function pauseYtmWebview() {
+  if (!ytmWebLoaded || !els.ytmWebview) return;
+  try {
+    els.ytmWebview.executeJavaScript(
+      `(() => { const v = document.querySelector('video'); if (v && !v.paused) v.pause(); })()`
+    ).catch(() => {});
+  } catch {
+    // ignore if webview not yet ready
+  }
+}
+
+function pauseApiPlayer() {
+  if (ytReady && ytPlayer && state.isPlaying) {
+    try {
+      ytPlayer.pauseVideo();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function ensureYtmWebLoaded() {
+  if (!ytmWebLoaded && els.ytmWebview) {
+    ytmWebLoaded = true;
+    els.ytmWebview.src = 'https://music.youtube.com';
+  }
+}
+
+function updateYtmWebPaneVisibility() {
+  if (!els.ytmWebPane) return;
+  if (state.platform === 'ytmusic' && state.ytmMode === 'web' && state.view === 'ytweb') {
+    ensureYtmWebLoaded();
+    els.ytmWebPane.classList.remove('hidden', 'web-background');
+  } else if (ytmWebLoaded) {
+    // Keep mounted invisibly so YouTube Music Web keeps playing while adjusting EQ or browsing Settings
+    els.ytmWebPane.classList.remove('hidden');
+    els.ytmWebPane.classList.add('web-background');
+  } else {
+    els.ytmWebPane.classList.add('hidden');
+  }
+}
+
+function setYtmMode(mode, initialView = null) {
+  state.ytmMode = mode === 'api' ? 'api' : 'web';
+  els.appShell.dataset.ytmMode = state.ytmMode;
+  els.ytmModeWebBtn.classList.toggle('active', state.ytmMode === 'web');
+  els.ytmModeApiBtn.classList.toggle('active', state.ytmMode === 'api');
+
+  if (state.ytmMode === 'web') {
+    els.sidebarPlatformSub.textContent = 'YT Music · Web';
+    pauseApiPlayer();
+    const targetView = initialView || 'ytweb';
+    if (targetView === 'ytweb') {
+      ensureYtmWebLoaded();
+    }
+    switchView(targetView);
+  } else {
+    els.sidebarPlatformSub.textContent = 'YT Music · API';
+    pauseYtmWebview();
+    if (state.searchMode !== 'songs' && state.searchMode !== 'videos') {
+      state.searchMode = 'songs';
+    }
+    els.searchInput.placeholder = 'Search YouTube Music songs, artists, or paste a YouTube link...';
+    els.modeSongs.classList.toggle('active', state.searchMode === 'songs');
+    els.modeVideos.classList.toggle('active', state.searchMode === 'videos');
+    switchView(initialView || 'discover');
+    if (!initialView || initialView === 'discover') {
+      els.searchInput.focus();
+    }
+  }
+}
+
 function showPlatformHome() {
   state.platform = null;
   els.platformHome.classList.remove('hidden');
+  updateYtmWebPaneVisibility();
   updateHomeStatusPills();
 }
 
-function selectPlatform(platform, initialView = null) {
+function selectPlatform(platform, initialView = null, ytmModeOverride = null) {
   state.platform = platform;
   els.appShell.dataset.platform = platform;
   els.platformHome.classList.add('hidden');
@@ -1468,17 +1559,8 @@ function selectPlatform(platform, initialView = null) {
     state.activeScCollection = null;
     switchView(initialView || 'soundcloud');
   } else {
-    els.sidebarPlatformSub.textContent = 'YouTube Music';
-    if (state.searchMode !== 'songs' && state.searchMode !== 'videos') {
-      state.searchMode = 'songs';
-    }
-    els.searchInput.placeholder = 'Search YouTube Music songs, artists, or paste a YouTube link...';
-    els.modeSongs.classList.toggle('active', state.searchMode === 'songs');
-    els.modeVideos.classList.toggle('active', state.searchMode === 'videos');
-    switchView(initialView || 'discover');
-    if (!initialView || initialView === 'discover') {
-      els.searchInput.focus();
-    }
+    const mode = ytmModeOverride || state.ytmMode || 'web';
+    setYtmMode(mode, initialView);
   }
 }
 
@@ -1487,7 +1569,7 @@ function updateHomeStatusPills() {
     els.homeYtmStatus.textContent = state.account.name || 'Signed In';
     els.homeYtmStatus.classList.add('signed-in');
   } else {
-    els.homeYtmStatus.textContent = 'Guest Mode';
+    els.homeYtmStatus.textContent = 'Web & API';
     els.homeYtmStatus.classList.remove('signed-in');
   }
 
@@ -1502,7 +1584,7 @@ function updateHomeStatusPills() {
 
 /* ==================== Equalizer (10-Band DSP) & Settings ==================== */
 function updateLogoPlaybackState() {
-  const playing = state.isPlaying;
+  const playing = Boolean(state.isPlaying || state.ytmWebPlaying);
   els.sidebarLogo.classList.toggle('is-playing', playing);
   els.aboutLogo.classList.toggle('is-playing', playing);
   els.homeLogo.classList.toggle('is-playing', playing);
@@ -2395,6 +2477,11 @@ function renderCurrentView() {
   els.appleSection.classList.add('hidden');
   els.scSection.classList.add('hidden');
   els.settingsSection.classList.add('hidden');
+  updateYtmWebPaneVisibility();
+
+  if (state.view === 'ytweb') {
+    return;
+  }
 
   if (state.view === 'spotify') {
     loadSpotifyView(false);
@@ -2683,11 +2770,62 @@ function bindEvents() {
   });
 
   // Platform Picker first-page actions
-  els.chooseYtmBtn.addEventListener('click', () => selectPlatform('ytmusic'));
+  els.chooseYtmBtn.addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
+    selectPlatform('ytmusic', null, 'web');
+  });
+  els.chooseYtmWebBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    selectPlatform('ytmusic', null, 'web');
+  });
+  els.chooseYtmApiBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    selectPlatform('ytmusic', null, 'api');
+  });
   els.chooseSpotifyBtn.addEventListener('click', () => selectPlatform('spotify'));
   els.chooseAppleBtn.addEventListener('click', () => selectPlatform('apple'));
   els.chooseScBtn.addEventListener('click', () => selectPlatform('soundcloud'));
   els.switchPlatformBtn.addEventListener('click', showPlatformHome);
+
+  // YouTube Music Web vs API switcher in sidebar & toolbar
+  els.ytmModeWebBtn.addEventListener('click', () => setYtmMode('web'));
+  els.ytmModeApiBtn.addEventListener('click', () => setYtmMode('api'));
+  els.ytwebSwitchApiBtn.addEventListener('click', () => setYtmMode('api'));
+  els.ytwebEqBtn.addEventListener('click', () => {
+    state.settingsTab = 'eq';
+    switchView('settings');
+  });
+
+  // YouTube Music Web <webview> navigation & live EQ sync
+  els.ytwebBackBtn.addEventListener('click', () => {
+    if (els.ytmWebview && els.ytmWebview.canGoBack()) els.ytmWebview.goBack();
+  });
+  els.ytwebForwardBtn.addEventListener('click', () => {
+    if (els.ytmWebview && els.ytmWebview.canGoForward()) els.ytmWebview.goForward();
+  });
+  els.ytwebReloadBtn.addEventListener('click', () => {
+    if (els.ytmWebview) els.ytmWebview.reload();
+  });
+  els.ytwebHomeBtn.addEventListener('click', () => {
+    if (els.ytmWebview) els.ytmWebview.loadURL('https://music.youtube.com');
+  });
+
+  if (els.ytmWebview) {
+    els.ytmWebview.addEventListener('media-started-playing', () => {
+      state.ytmWebPlaying = true;
+      pauseApiPlayer();
+      updateLogoPlaybackState();
+      if (state.eq.enabled) applyEQToPlayer();
+      applyVolume();
+    });
+    els.ytmWebview.addEventListener('media-paused', () => {
+      state.ytmWebPlaying = false;
+      updateLogoPlaybackState();
+    });
+    els.ytmWebview.addEventListener('did-finish-load', () => {
+      if (state.eq.enabled) applyEQToPlayer();
+    });
+  }
   els.homeEqBtn.addEventListener('click', () => {
     state.settingsTab = 'eq';
     selectPlatform('ytmusic', 'settings');

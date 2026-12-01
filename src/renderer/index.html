@@ -45,7 +45,7 @@
         </div>
 
         <div class="platform-cards">
-          <button class="platform-card ytm-card" id="choose-ytm-btn">
+          <div class="platform-card ytm-card" id="choose-ytm-btn" role="button" tabindex="0">
             <div class="platform-card-top">
               <div class="platform-icon ytm-icon">
                 <svg viewBox="0 0 28 28" width="30" height="30" fill="none">
@@ -54,17 +54,17 @@
                   <polygon points="11.6,9.8 18.8,14 11.6,18.2" fill="#fff" />
                 </svg>
               </div>
-              <span class="platform-status-pill" id="home-ytm-status">Guest Mode</span>
+              <span class="platform-status-pill" id="home-ytm-status">Web &amp; API</span>
             </div>
             <div class="platform-card-body">
               <h2>YouTube Music</h2>
-              <p>Search songs &amp; music videos, paste YouTube links, enjoy Autoplay Radio, and optionally sync your YouTube playlists.</p>
+              <p>Choose the full official <strong>YouTube Music Web</strong> player or Pulse's fast <strong>API Mode</strong> — both with live 10-band EQ.</p>
             </div>
-            <div class="platform-card-cta">
-              <span>Open YouTube Music</span>
-              <span class="cta-arrow">→</span>
+            <div class="platform-dual-actions">
+              <button type="button" class="dual-btn primary-ytm" id="choose-ytm-web-btn">1. YouTube Music Web</button>
+              <button type="button" class="dual-btn secondary-ytm" id="choose-ytm-api-btn">2. API Mode</button>
             </div>
-          </button>
+          </div>
 
           <button class="platform-card spotify-card" id="choose-spotify-btn">
             <div class="platform-card-top">
@@ -183,7 +183,21 @@
           <span>Switch Platform</span>
         </button>
 
+        <!-- YouTube Music Mode Switcher: 1. Web vs 2. API -->
+        <div class="ytm-mode-switcher" id="ytm-mode-switcher" role="tablist" aria-label="YouTube Music mode">
+          <button class="ytm-mode-tab active" id="ytm-mode-web-btn" data-ytm-mode="web">1. YT Web</button>
+          <button class="ytm-mode-tab" id="ytm-mode-api-btn" data-ytm-mode="api">2. API</button>
+        </div>
+
         <nav class="nav-list" aria-label="Primary">
+          <button class="nav-item" data-view="ytweb" id="nav-ytweb">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+            </svg>
+            <span>YouTube Music Web</span>
+          </button>
           <button class="nav-item active" data-view="discover" id="nav-discover">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="11" cy="11" r="7" />
@@ -312,8 +326,52 @@
 
       <!-- Main Column -->
       <div class="main-column">
+        <!-- YouTube Music Web Embedded Pane (stays mounted so audio continues while adjusting EQ) -->
+        <div class="ytm-web-pane hidden" id="ytm-web-pane">
+          <div class="ytm-web-toolbar">
+            <div class="ytm-web-nav-btns">
+              <button class="icon-btn" id="ytweb-back-btn" title="Back" aria-label="Back">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+              </button>
+              <button class="icon-btn" id="ytweb-forward-btn" title="Forward" aria-label="Forward">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </button>
+              <button class="icon-btn" id="ytweb-reload-btn" title="Reload YouTube Music" aria-label="Reload">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="23 4 23 10 17 10" />
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                </svg>
+              </button>
+              <button class="icon-btn" id="ytweb-home-btn" title="YouTube Music Home" aria-label="Home">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />
+                </svg>
+              </button>
+            </div>
+            <div class="ytm-web-badge">
+              <span class="ytm-web-dot"></span>
+              <span>YouTube Music Web · Live EQ Active</span>
+            </div>
+            <div class="ytm-web-right-btns">
+              <button class="secondary-btn small-btn" id="ytweb-eq-btn">EQ</button>
+              <button class="secondary-btn small-btn" id="ytweb-switch-api-btn">Switch to API Mode</button>
+            </div>
+          </div>
+          <webview
+            id="ytm-webview"
+            class="ytm-webview"
+            src="about:blank"
+            partition="persist:ytmusicweb"
+            allowpopups
+          ></webview>
+        </div>
+
         <!-- Search Header -->
-        <header class="topbar">
+        <header class="topbar" id="main-topbar">
           <form class="search-form" id="search-form">
             <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="11" cy="11" r="7" />

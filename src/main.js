@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, globalShortcut, shell, session } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, shell, session, webContents } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -471,6 +471,7 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: true,
     },
   });
 
@@ -503,6 +504,23 @@ async function createWindow() {
       shell.openExternal(url);
     }
     return { action: 'deny' };
+  });
+
+  // Ensure the embedded YouTube Music Web <webview> stays secure and uses standard Chrome UA
+  mainWindow.webContents.on('will-attach-webview', (_event, webPreferences) => {
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+  });
+
+  mainWindow.webContents.on('did-attach-webview', (_event, guestWebContents) => {
+    guestWebContents.setUserAgent(CHROME_UA);
+    guestWebContents.setWindowOpenHandler(({ url }) => {
+      if (url.startsWith('https://') || url.startsWith('http://')) {
+        shell.openExternal(url);
+      }
+      return { action: 'deny' };
+    });
   });
 
   await mainWindow.loadURL(origin);
@@ -997,24 +1015,44 @@ ipcMain.handle('shell:openSettingsFolder', async () => {
   return dir;
 });
 
-ipcMain.handle('eq:apply', async (_event, eqConfig) => {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    return { applied: false, reason: 'no-window' };
-  }
-  const frames = mainWindow.webContents.mainFrame?.frames || [];
-  const ytFrame = frames.find((f) => {
-    try {
-      return (
-        f.url &&
-        (f.url.includes('youtube.com/embed') || f.url.includes('youtube-nocookie.com/embed'))
-      );
-    } catch {
-      return false;
+function getAudioTargets() {
+  const targets = [];
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    const frames = mainWindow.webContents.mainFrame?.frames || [];
+    for (const f of frames) {
+      try {
+        if (
+          f.url &&
+          (f.url.includes('youtube.com/embed') || f.url.includes('youtube-nocookie.com/embed'))
+        ) {
+          targets.push(f);
+        }
+      } catch {
+        // ignore detached frame
+      }
     }
-  });
+  }
+  // Also include the YouTube Music Web <webview> guest webContents so 10-band EQ works there too!
+  for (const wc of webContents.getAllWebContents()) {
+    try {
+      if (
+        !wc.isDestroyed() &&
+        wc.getType() === 'webview' &&
+        wc.getURL().includes('music.youtube.com')
+      ) {
+        targets.push(wc);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return targets;
+}
 
-  if (!ytFrame) {
-    return { applied: false, reason: 'no-yt-frame' };
+ipcMain.handle('eq:apply', async (_event, eqConfig) => {
+  const targets = getAudioTargets();
+  if (targets.length === 0) {
+    return { applied: false, reason: 'no-audio-target' };
   }
 
   const safeConfig = {
@@ -1097,28 +1135,22 @@ ipcMain.handle('eq:apply', async (_event, eqConfig) => {
     }
   })()`;
 
-  try {
-    return await ytFrame.executeJavaScript(script, true);
-  } catch (err) {
-    return { applied: false, reason: err.message };
+  let lastResult = { applied: false };
+  for (const target of targets) {
+    try {
+      const res = await target.executeJavaScript(script, true);
+      if (res && res.applied) lastResult = res;
+    } catch (err) {
+      lastResult = { applied: false, reason: err.message };
+    }
   }
+  return lastResult;
 });
 
 ipcMain.handle('audio:setVolume', async (_event, volume) => {
-  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  const targets = getAudioTargets();
+  if (targets.length === 0) return false;
   const vol = Math.max(0, Math.min(100, Number(volume) || 0));
-  const frames = mainWindow.webContents.mainFrame?.frames || [];
-  const ytFrame = frames.find((f) => {
-    try {
-      return (
-        f.url &&
-        (f.url.includes('youtube.com/embed') || f.url.includes('youtube-nocookie.com/embed'))
-      );
-    } catch {
-      return false;
-    }
-  });
-  if (!ytFrame) return false;
 
   const script = `(() => {
     const vol = ${vol};
@@ -1143,11 +1175,16 @@ ipcMain.handle('audio:setVolume', async (_event, volume) => {
     return false;
   })()`;
 
-  try {
-    return await ytFrame.executeJavaScript(script, true);
-  } catch {
-    return false;
+  let ok = false;
+  for (const target of targets) {
+    try {
+      const res = await target.executeJavaScript(script, true);
+      if (res) ok = true;
+    } catch {
+      // ignore
+    }
   }
+  return ok;
 });
 
 ipcMain.handle('shell:openExternal', (_event, url) => {
