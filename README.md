@@ -23,7 +23,10 @@ A fast, standalone Electron desktop music player for **YouTube Music**, **Spotif
 
 ## Running & Building on Windows
 
-### Recommended: Native Windows Tauri 2 + WebView2 Build (with direct YouTube Music Web sign-in)
+### Quick Install (Recommended for Most Users)
+👉 **[Download Pulse_1.1.0_x64-setup.exe](https://github.com/danny19862025/Pulse/releases/download/v1.1.0-windows/Pulse_1.1.0_x64-setup.exe)** and follow the friendly step-by-step **[Windows Installation Guide](INSTALL-WINDOWS.md)**.
+
+### Building the Native Windows Tauri 2 + WebView2 Installer from Source
 Requires Node.js, Rust, and Visual Studio 2022 C++ Build Tools:
 ```powershell
 npm install
