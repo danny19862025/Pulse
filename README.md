@@ -21,6 +21,33 @@ A fast, standalone Electron desktop music player for **YouTube Music**, **Spotif
   - `M` — Mute / Unmute
   - Hardware media keys (`MediaPlayPause`, `MediaNextTrack`, `MediaPreviousTrack`)
 
+## Running & Building on Windows
+
+### Recommended: Native Windows Tauri 2 + WebView2 Build (with direct YouTube Music Web sign-in)
+Requires Node.js, Rust, and Visual Studio 2022 C++ Build Tools:
+```powershell
+npm install
+npm run build:win:tauri
+```
+Produces the Windows NSIS installer at `src-tauri\target\release\bundle\nsis\Pulse_1.1.0_x64-setup.exe`.
+
+### Electron Development & Packaging on Windows
+```powershell
+npm install
+npm start
+```
+You can also double-click `start-pulse.bat` to launch Pulse directly.
+
+To build standalone Electron Windows binaries (**NSIS installer** `dist\Pulse-Setup-1.1.0.exe` and **Portable app** `dist\Pulse-Portable-1.1.0.exe`):
+```powershell
+npm run build:win
+```
+
+To add **Pulse** to your Windows Start Menu and Desktop shortcuts directly from this folder:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
+```
+
 ## Running & Installing on Arch Linux
 ```bash
 npm install

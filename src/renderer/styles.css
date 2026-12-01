@@ -517,6 +517,7 @@ body.reduce-logo-motion .pulse-dance-text span {
 
 .app-shell[data-platform='spotify'] #nav-discover,
 .app-shell[data-platform='spotify'] #nav-playlists,
+.app-shell[data-platform='spotify'] #nav-ytm-web,
 .app-shell[data-platform='spotify'] #nav-apple,
 .app-shell[data-platform='spotify'] #nav-soundcloud,
 .app-shell[data-platform='spotify'] #sidebar-moods,
@@ -531,6 +532,7 @@ body.reduce-logo-motion .pulse-dance-text span {
 
 .app-shell[data-platform='apple'] #nav-discover,
 .app-shell[data-platform='apple'] #nav-playlists,
+.app-shell[data-platform='apple'] #nav-ytm-web,
 .app-shell[data-platform='apple'] #nav-spotify,
 .app-shell[data-platform='apple'] #nav-soundcloud,
 .app-shell[data-platform='apple'] #sidebar-moods,
@@ -545,6 +547,7 @@ body.reduce-logo-motion .pulse-dance-text span {
 
 .app-shell[data-platform='soundcloud'] #nav-discover,
 .app-shell[data-platform='soundcloud'] #nav-playlists,
+.app-shell[data-platform='soundcloud'] #nav-ytm-web,
 .app-shell[data-platform='soundcloud'] #nav-spotify,
 .app-shell[data-platform='soundcloud'] #nav-apple,
 .app-shell[data-platform='soundcloud'] #sidebar-moods,
@@ -2900,4 +2903,140 @@ kbd {
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.24);
+}
+
+/* ==================== Embedded YouTube Music Web App ==================== */
+.ytm-web-dot {
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff2d55;
+  box-shadow: 0 0 8px rgba(255, 45, 85, 0.8);
+  flex-shrink: 0;
+}
+
+.content-area.ytm-web-active {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.ytm-web-section {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #030303;
+}
+
+.ytm-web-bar {
+  height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 14px;
+  background: rgba(14, 14, 20, 0.96);
+  border-bottom: 1px solid var(--border);
+}
+
+.ytm-web-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ytm-web-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.25);
+  flex-shrink: 0;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ytm-web-status-dot.live {
+  background: #ff2d55;
+  box-shadow: 0 0 10px rgba(255, 45, 85, 0.9);
+}
+
+.ytm-web-status-dot.signed-in {
+  background: #4ade80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.7);
+}
+
+.ytm-web-bar-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.ytm-web-status-text {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ytm-web-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ytm-web-icon-btn {
+  min-width: 28px;
+  padding: 4px 8px !important;
+  text-align: center;
+}
+
+.danger-btn {
+  color: #ff6b86 !important;
+  border-color: rgba(255, 107, 134, 0.28) !important;
+}
+
+.danger-btn:hover {
+  background: rgba(255, 45, 85, 0.14) !important;
+}
+
+.ytm-web-host {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: #030303;
+  display: grid;
+  place-items: center;
+}
+
+.ytm-web-placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.ytm-web-hero-card {
+  background: linear-gradient(135deg, rgba(255, 0, 51, 0.14), rgba(168, 85, 247, 0.08));
+  border: 1px solid rgba(255, 45, 85, 0.34);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ytm-web-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
 }

@@ -1,5 +1,4 @@
-const CHROME_UA =
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36';
+const { CHROME_UA } = require('./userAgent');
 
 function formatMs(ms) {
   if (!ms || !Number.isFinite(ms) || ms < 0) return '0:00';

@@ -1,9 +1,8 @@
 const crypto = require('crypto');
+const { CHROME_UA } = require('./userAgent');
 
 const SPOTIFY_API_BASE = 'https://api.spotify.com/v1';
 const SPOTIFY_ACCOUNTS_BASE = 'https://accounts.spotify.com';
-const CHROME_UA =
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36';
 
 const SPOTIFY_SCOPES = [
   'user-read-private',

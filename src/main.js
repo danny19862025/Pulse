@@ -1,7 +1,8 @@
-const { app, BrowserWindow, ipcMain, globalShortcut, shell, session } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, globalShortcut, shell, session, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const { CHROME_SEC_CH_UA } = require('./userAgent');
 const {
   searchTracks,
   getRelatedTracks,
@@ -47,12 +48,56 @@ const {
 
 // Set clean application name for desktop integration & userData
 app.setName('Pulse');
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.dannyrudd.pulse');
+}
+// Use clean Chrome UA across all windows and Google sign-in popups
+app.userAgentFallback = CHROME_UA;
+// Use dark native window chrome (ensures dark titlebar on Windows 10/11)
+nativeTheme.themeSource = 'dark';
 // Allow seamless autoplay when clicking tracks or advancing queue
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+// Keep a single running instance so relaunching focuses the existing window
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
+
+function getAppIconPath() {
+  const icoIcon = path.join(__dirname, '..', 'assets', 'pulse.ico');
+  const pngIcon = path.join(__dirname, '..', 'assets', 'pulse.png');
+  const svgIcon = path.join(__dirname, '..', 'assets', 'pulse.svg');
+  if (process.platform === 'win32' && fs.existsSync(icoIcon)) return icoIcon;
+  if (fs.existsSync(pngIcon)) return pngIcon;
+  if (fs.existsSync(icoIcon)) return icoIcon;
+  if (fs.existsSync(svgIcon)) return svgIcon;
+  return undefined;
+}
 
 const PREFERRED_PORT = 43821;
 let mainWindow = null;
 let splashWindow = null;
+let ytmWebView = null;
+let lastEqConfig = null;
+let ytmWebState = {
+  open: false,
+  visible: false,
+  playing: false,
+  muted: false,
+  signedIn: false,
+  url: 'https://music.youtube.com/',
+  canGoBack: false,
+  canGoForward: false,
+};
 let pendingGoogleAuth = null;
 let spotifyAuthWindow = null;
 let pendingSpotifyAuth = null;
@@ -152,12 +197,11 @@ function startRendererServer() {
         return;
       }
 
-      const safePath = path
-        .normalize(urlPath === '/' ? '/index.html' : urlPath)
-        .replace(/^(\.\.[/\\])+/, '');
-      const filePath = path.join(rendererDir, safePath);
+      const relPath = (urlPath === '/' ? 'index.html' : urlPath).replace(/^[/\\]+/, '');
+      const filePath = path.resolve(rendererDir, relPath);
+      const relative = path.relative(rendererDir, filePath);
 
-      if (!filePath.startsWith(rendererDir)) {
+      if (relative.startsWith('..') || path.isAbsolute(relative)) {
         res.writeHead(403);
         res.end('Forbidden');
         return;
@@ -217,6 +261,7 @@ function loadPersistedState() {
 function savePersistedState(state) {
   try {
     const file = getStateFilePath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(state, null, 2), 'utf-8');
     return true;
   } catch (err) {
@@ -226,7 +271,7 @@ function savePersistedState(state) {
 }
 
 function configureSessionHeaders() {
-  // Use standard Chrome UA so Google Sign-In works cleanly inside Electron
+  // Use standard Chrome UA so YouTube embeds work cleanly inside Electron
   session.defaultSession.setUserAgent(CHROME_UA);
 
   // Ensure YouTube embed requests always receive a valid HTTP Referer
@@ -246,6 +291,286 @@ function configureSessionHeaders() {
       callback({ requestHeaders: headers });
     }
   );
+}
+
+/* ==================== Embedded Official YouTube Music Web App ==================== */
+function isGoogleCountryDomain(host) {
+  const labels = host.split('.');
+  const idx = labels.indexOf('google');
+  if (idx === -1) return false;
+  const tail = labels.slice(idx + 1);
+  if (tail.length === 1 && tail[0].length === 2) return true; // google.de
+  if (tail.length === 2 && (tail[0] === 'com' || tail[0] === 'co') && tail[1].length === 2) {
+    return true; // google.com.au, google.co.uk
+  }
+  return false;
+}
+
+function isAllowedYtmWebUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol === 'about:' || u.protocol === 'blob:' || u.protocol === 'data:') return true;
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    const allowed = [
+      'youtube.com',
+      'google.com',
+      'gstatic.com',
+      'googleapis.com',
+      'googleusercontent.com',
+      'youtube-nocookie.com',
+      'ytimg.com',
+    ];
+    if (allowed.some((d) => host === d || host.endsWith(`.${d}`))) return true;
+    return isGoogleCountryDomain(host);
+  } catch {
+    return false;
+  }
+}
+
+async function isYtmWebSignedIn() {
+  try {
+    const cookies = await session.defaultSession.cookies.get({ url: 'https://music.youtube.com' });
+    return cookies.some(
+      (c) =>
+        (c.name === 'SAPISID' || c.name === '__Secure-3PAPISID' || c.name === 'SID') &&
+        Boolean(c.value)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function broadcastYtmWebState() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('ytmWeb:state', { ...ytmWebState });
+  }
+}
+
+async function readYtmWebProfileFromDom() {
+  if (!ytmWebView || ytmWebView.webContents.isDestroyed()) return null;
+  try {
+    const url = ytmWebView.webContents.getURL() || '';
+    if (!url.startsWith('https://music.youtube.com')) return null;
+    const info = await ytmWebView.webContents.executeJavaScript(
+      `(() => {
+        const avatarImg =
+          document.querySelector('ytmusic-settings-button img#img') ||
+          document.querySelector('ytmusic-nav-bar img.yt-img-shadow') ||
+          document.querySelector('button[aria-label*="Account"] img');
+        const avatar = avatarImg && avatarImg.src ? avatarImg.src : '';
+        const cfg = window.ytcfg && typeof window.ytcfg.get === 'function' ? window.ytcfg : null;
+        const name = (cfg && (cfg.get('DELEGATED_SESSION_ID') ? '' : '')) || '';
+        return { avatar, name };
+      })()`,
+      true
+    );
+    return info || null;
+  } catch {
+    return null;
+  }
+}
+
+async function syncYtmWebAuthState() {
+  const signedIn = await isYtmWebSignedIn();
+  const prevSignedIn = ytmWebState.signedIn;
+  ytmWebState.signedIn = signedIn;
+  broadcastYtmWebState();
+
+  const saved = loadGoogleAuth();
+  const hasSavedAuth = Boolean(
+    saved && ((saved.mode === 'channel' && saved.profile) || (saved.accessToken && saved.clientId))
+  );
+  if (!hasSavedAuth && signedIn !== prevSignedIn) {
+    if (signedIn) {
+      const domProfile = await readYtmWebProfileFromDom();
+      const info = {
+        signedIn: true,
+        mode: 'web',
+        name: (domProfile && domProfile.name) || 'YouTube Music',
+        handle: 'Signed in via YouTube Music Web',
+        avatar: (domProfile && domProfile.avatar) || '',
+        clientId: (saved && saved.clientId) || '',
+        clientSecret: (saved && saved.clientSecret) || '',
+        redirectUri: getGoogleRedirectUri(),
+      };
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('auth:updated', info);
+      }
+    } else if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('auth:updated', {
+        signedIn: false,
+        clientId: (saved && saved.clientId) || '',
+        clientSecret: (saved && saved.clientSecret) || '',
+        redirectUri: getGoogleRedirectUri(),
+      });
+    }
+  }
+}
+
+function updateYtmWebNavState() {
+  if (!ytmWebView || ytmWebView.webContents.isDestroyed()) return;
+  const wc = ytmWebView.webContents;
+  ytmWebState.url = wc.getURL() || ytmWebState.url;
+  ytmWebState.canGoBack = wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack();
+  ytmWebState.canGoForward = wc.navigationHistory
+    ? wc.navigationHistory.canGoForward()
+    : wc.canGoForward();
+  broadcastYtmWebState();
+}
+
+function ensureYtmWebView() {
+  if (ytmWebView && !ytmWebView.webContents.isDestroyed()) {
+    return ytmWebView;
+  }
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return null;
+  }
+
+  ytmWebView = new WebContentsView({
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  ytmWebView.setBackgroundColor('#030303');
+  mainWindow.contentView.addChildView(ytmWebView);
+
+  const wc = ytmWebView.webContents;
+  wc.setUserAgent(CHROME_UA);
+
+  wc.on('will-navigate', (event, url) => {
+    if (!isAllowedYtmWebUrl(url)) {
+      event.preventDefault();
+      if (url.startsWith('https://') || url.startsWith('http://')) {
+        shell.openExternal(url);
+      }
+    }
+  });
+
+  wc.setWindowOpenHandler(({ url }) => {
+    if (isAllowedYtmWebUrl(url)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 680,
+          parent: mainWindow || undefined,
+          autoHideMenuBar: true,
+          icon: getAppIconPath(),
+          backgroundColor: '#121212',
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        },
+      };
+    }
+    if (url.startsWith('https://') || url.startsWith('http://')) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  wc.on('media-started-playing', () => {
+    ytmWebState.playing = true;
+    broadcastYtmWebState();
+    if (lastEqConfig && lastEqConfig.enabled) {
+      applyEQToWebContents(wc, lastEqConfig).catch(() => {});
+    }
+  });
+
+  wc.on('media-paused', () => {
+    ytmWebState.playing = false;
+    broadcastYtmWebState();
+  });
+
+  wc.on('did-navigate', () => {
+    updateYtmWebNavState();
+    syncYtmWebAuthState().catch(() => {});
+  });
+
+  wc.on('did-navigate-in-page', () => {
+    updateYtmWebNavState();
+  });
+
+  wc.on('did-finish-load', () => {
+    updateYtmWebNavState();
+    syncYtmWebAuthState().catch(() => {});
+    if (lastEqConfig && lastEqConfig.enabled) {
+      applyEQToWebContents(wc, lastEqConfig).catch(() => {});
+    }
+  });
+
+  ytmWebState.open = true;
+  ytmWebState.muted = false;
+  ytmWebState.playing = false;
+  wc.loadURL('https://music.youtube.com/', { userAgent: CHROME_UA });
+  return ytmWebView;
+}
+
+function clampViewBounds(bounds) {
+  if (!bounds || typeof bounds !== 'object') return null;
+  const x = Math.max(0, Math.round(Number(bounds.x) || 0));
+  const y = Math.max(0, Math.round(Number(bounds.y) || 0));
+  const width = Math.max(1, Math.round(Number(bounds.width) || 1));
+  const height = Math.max(1, Math.round(Number(bounds.height) || 1));
+  return { x, y, width, height };
+}
+
+function destroyYtmWebView() {
+  if (ytmWebView) {
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.contentView.removeChildView(ytmWebView);
+      }
+      if (!ytmWebView.webContents.isDestroyed()) {
+        ytmWebView.webContents.close({ waitForBeforeUnload: false });
+      }
+    } catch {
+      // ignore teardown error
+    }
+    ytmWebView = null;
+  }
+  ytmWebState = {
+    ...ytmWebState,
+    open: false,
+    visible: false,
+    playing: false,
+    muted: false,
+    canGoBack: false,
+    canGoForward: false,
+  };
+  broadcastYtmWebState();
+}
+
+async function clearYouTubeSessionCookies() {
+  const targets = [
+    'https://music.youtube.com',
+    'https://www.youtube.com',
+    'https://youtube.com',
+    'https://accounts.google.com',
+  ];
+  const seen = new Set();
+  for (const url of targets) {
+    try {
+      const cookies = await session.defaultSession.cookies.get({ url });
+      for (const c of cookies) {
+        const domain = (c.domain || '').replace(/^\./, '');
+        if (!domain) continue;
+        const cookieUrl = `https://${domain}${c.path || '/'}`;
+        const key = `${cookieUrl}|${c.name}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        await session.defaultSession.cookies.remove(cookieUrl, c.name).catch(() => {});
+      }
+    } catch {
+      // continue clearing other domains
+    }
+  }
 }
 
 function registerMediaShortcuts() {
@@ -290,6 +615,7 @@ function saveGoogleAuth(data) {
       if (fs.existsSync(file)) fs.unlinkSync(file);
       return true;
     }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf-8');
     return true;
   } catch (err) {
@@ -423,9 +749,7 @@ async function createWindow() {
   const origin = await startRendererServer();
   configureSessionHeaders();
 
-  const pngIcon = path.join(__dirname, '..', 'assets', 'pulse.png');
-  const svgIcon = path.join(__dirname, '..', 'assets', 'pulse.svg');
-  const appIcon = fs.existsSync(pngIcon) ? pngIcon : fs.existsSync(svgIcon) ? svgIcon : undefined;
+  const appIcon = getAppIconPath();
 
   // Frameless, transparent floating logo + dancing "Pulse" splash window
   splashWindow = new BrowserWindow({
@@ -435,6 +759,7 @@ async function createWindow() {
     transparent: true,
     resizable: false,
     movable: false,
+    focusable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
     hasShadow: false,
@@ -448,9 +773,10 @@ async function createWindow() {
     },
   });
 
+  splashWindow.setIgnoreMouseEvents(true);
   splashWindow.once('ready-to-show', () => {
     if (splashWindow && !splashWindow.isDestroyed()) {
-      splashWindow.show();
+      splashWindow.showInactive();
     }
   });
 
@@ -472,6 +798,19 @@ async function createWindow() {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+
+  if (process.platform === 'win32') {
+    mainWindow.setMenuBarVisibility(false);
+  }
+
+  mainWindow.on('closed', () => {
+    destroyYtmWebView();
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.close();
+      splashWindow = null;
+    }
+    mainWindow = null;
   });
 
   let mainReady = false;
@@ -531,6 +870,7 @@ function saveSpotifyAuth(data) {
       if (fs.existsSync(file)) fs.unlinkSync(file);
       return true;
     }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf-8');
     return true;
   } catch (err) {
@@ -622,6 +962,7 @@ function openSpotifySignIn(clientId) {
       height: 680,
       parent: mainWindow || undefined,
       title: 'Sign in with Spotify',
+      icon: getAppIconPath(),
       backgroundColor: '#121212',
       autoHideMenuBar: true,
       webPreferences: {
@@ -890,32 +1231,44 @@ ipcMain.handle('auth:status', async () => {
   }
 
   const token = await getValidGoogleToken();
-  if (!token) {
-    return {
-      signedIn: false,
-      clientId: (saved && saved.clientId) || '',
-      clientSecret: (saved && saved.clientSecret) || '',
-      redirectUri,
-    };
+  if (token) {
+    try {
+      const profile = (saved && saved.profile) || (await getGoogleProfile(token));
+      return {
+        ...profile,
+        signedIn: true,
+        mode: 'oauth',
+        clientId: saved.clientId,
+        clientSecret: saved.clientSecret || '',
+        redirectUri,
+      };
+    } catch {
+      // fall through to web session check
+    }
   }
-  try {
-    const profile = (saved && saved.profile) || (await getGoogleProfile(token));
+
+  const webSignedIn = await isYtmWebSignedIn();
+  ytmWebState.signedIn = webSignedIn;
+  if (webSignedIn) {
+    const domProfile = await readYtmWebProfileFromDom();
     return {
-      ...profile,
       signedIn: true,
-      mode: 'oauth',
-      clientId: saved.clientId,
-      clientSecret: saved.clientSecret || '',
-      redirectUri,
-    };
-  } catch {
-    return {
-      signedIn: false,
+      mode: 'web',
+      name: (domProfile && domProfile.name) || 'YouTube Music',
+      handle: 'Signed in via YouTube Music Web',
+      avatar: (domProfile && domProfile.avatar) || '',
       clientId: (saved && saved.clientId) || '',
       clientSecret: (saved && saved.clientSecret) || '',
       redirectUri,
     };
   }
+
+  return {
+    signedIn: false,
+    clientId: (saved && saved.clientId) || '',
+    clientSecret: (saved && saved.clientSecret) || '',
+    redirectUri,
+  };
 });
 
 ipcMain.handle('auth:connectChannel', async (_event, handleOrUrl) => {
@@ -945,11 +1298,181 @@ ipcMain.handle('auth:signOut', async () => {
   } else {
     saveGoogleAuth(null);
   }
+  if (await isYtmWebSignedIn()) {
+    await clearYouTubeSessionCookies();
+    ytmWebState.signedIn = false;
+    if (ytmWebView && !ytmWebView.webContents.isDestroyed()) {
+      ytmWebView.webContents.loadURL('https://music.youtube.com/', { userAgent: CHROME_UA });
+    }
+    broadcastYtmWebState();
+  }
   return {
     signedIn: false,
     clientId: (saved && saved.clientId) || '',
     redirectUri: getGoogleRedirectUri(),
   };
+});
+
+/* ==================== Embedded YouTube Music Web IPC ==================== */
+ipcMain.handle('ytmWeb:show', async (_event, bounds, opts = {}) => {
+  const view = ensureYtmWebView();
+  if (!view) return { ...ytmWebState };
+  const rect = clampViewBounds(bounds);
+  if (rect) {
+    view.setBounds(rect);
+  }
+  view.setVisible(true);
+  ytmWebState.visible = true;
+  if (opts && opts.openSignIn) {
+    const currentUrl = view.webContents.getURL() || '';
+    if (!currentUrl.includes('accounts.google.com')) {
+      view.webContents.loadURL(
+        'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F',
+        { userAgent: CHROME_UA }
+      );
+    }
+  }
+  if (ytmWebState.muted && (!opts || opts.unmute !== false)) {
+    view.webContents.setAudioMuted(false);
+    ytmWebState.muted = false;
+  }
+  ytmWebState.signedIn = await isYtmWebSignedIn();
+  broadcastYtmWebState();
+  return { ...ytmWebState };
+});
+
+ipcMain.handle('ytmWeb:setBounds', (_event, bounds) => {
+  if (!ytmWebView || ytmWebView.webContents.isDestroyed() || !ytmWebState.visible) {
+    return false;
+  }
+  const rect = clampViewBounds(bounds);
+  if (rect) {
+    ytmWebView.setBounds(rect);
+    return true;
+  }
+  return false;
+});
+
+ipcMain.handle('ytmWeb:hide', () => {
+  if (ytmWebView && !ytmWebView.webContents.isDestroyed()) {
+    ytmWebView.setVisible(false);
+  }
+  ytmWebState.visible = false;
+  broadcastYtmWebState();
+  return { ...ytmWebState };
+});
+
+ipcMain.handle('ytmWeb:close', () => {
+  destroyYtmWebView();
+  return { ...ytmWebState };
+});
+
+ipcMain.handle('ytmWeb:setMuted', (_event, muted) => {
+  const flag = Boolean(muted);
+  if (ytmWebView && !ytmWebView.webContents.isDestroyed()) {
+    ytmWebView.webContents.setAudioMuted(flag);
+  }
+  ytmWebState.muted = flag;
+  broadcastYtmWebState();
+  return { ...ytmWebState };
+});
+
+ipcMain.handle('ytmWeb:pause', async () => {
+  if (!ytmWebView || ytmWebView.webContents.isDestroyed()) return false;
+  try {
+    await ytmWebView.webContents.executeJavaScript(
+      `(() => {
+        const v = document.querySelector('video');
+        if (v && !v.paused) { v.pause(); return true; }
+        return false;
+      })()`,
+      true
+    );
+    return true;
+  } catch {
+    return false;
+  }
+});
+
+ipcMain.handle('ytmWeb:control', async (_event, cmd) => {
+  if (!ytmWebView || ytmWebView.webContents.isDestroyed()) return false;
+  const safeCmd = String(cmd || '');
+  try {
+    return await ytmWebView.webContents.executeJavaScript(
+      `(() => {
+        const cmd = ${JSON.stringify(safeCmd)};
+        if (cmd === 'toggle') {
+          const btn = document.querySelector('#play-pause-button, button.play-pause-button');
+          if (btn) { btn.click(); return true; }
+          const v = document.querySelector('video');
+          if (v) { if (v.paused) v.play(); else v.pause(); return true; }
+        } else if (cmd === 'next') {
+          const btn = document.querySelector('.next-button');
+          if (btn) { btn.click(); return true; }
+        } else if (cmd === 'prev') {
+          const btn = document.querySelector('.previous-button');
+          if (btn) { btn.click(); return true; }
+        }
+        return false;
+      })()`,
+      true
+    );
+  } catch {
+    return false;
+  }
+});
+
+ipcMain.handle('ytmWeb:nav', (_event, action) => {
+  if (!ytmWebView || ytmWebView.webContents.isDestroyed()) return { ...ytmWebState };
+  const wc = ytmWebView.webContents;
+  if (action === 'back') {
+    if (wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack()) {
+      if (wc.navigationHistory) wc.navigationHistory.goBack();
+      else wc.goBack();
+    }
+  } else if (action === 'forward') {
+    if (wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward()) {
+      if (wc.navigationHistory) wc.navigationHistory.goForward();
+      else wc.goForward();
+    }
+  } else if (action === 'reload') {
+    wc.reload();
+  } else if (action === 'home') {
+    wc.loadURL('https://music.youtube.com/', { userAgent: CHROME_UA });
+  } else if (action === 'signin') {
+    wc.loadURL(
+      'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F',
+      { userAgent: CHROME_UA }
+    );
+  }
+  updateYtmWebNavState();
+  return { ...ytmWebState };
+});
+
+ipcMain.handle('ytmWeb:signOut', async () => {
+  await clearYouTubeSessionCookies();
+  ytmWebState.signedIn = false;
+  if (ytmWebView && !ytmWebView.webContents.isDestroyed()) {
+    ytmWebView.webContents.loadURL('https://music.youtube.com/', { userAgent: CHROME_UA });
+  }
+  broadcastYtmWebState();
+  const saved = loadGoogleAuth();
+  if (!saved || (saved.mode !== 'channel' && !saved.accessToken)) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('auth:updated', {
+        signedIn: false,
+        clientId: (saved && saved.clientId) || '',
+        clientSecret: (saved && saved.clientSecret) || '',
+        redirectUri: getGoogleRedirectUri(),
+      });
+    }
+  }
+  return { ...ytmWebState };
+});
+
+ipcMain.handle('ytmWeb:getState', async () => {
+  ytmWebState.signedIn = await isYtmWebSignedIn();
+  return { ...ytmWebState };
 });
 
 ipcMain.handle('yt:playlists', async () => {
@@ -993,39 +1516,13 @@ ipcMain.handle('app:info', () => ({
 
 ipcMain.handle('shell:openSettingsFolder', async () => {
   const dir = app.getPath('userData');
+  fs.mkdirSync(dir, { recursive: true });
   await shell.openPath(dir);
   return dir;
 });
 
-ipcMain.handle('eq:apply', async (_event, eqConfig) => {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    return { applied: false, reason: 'no-window' };
-  }
-  const frames = mainWindow.webContents.mainFrame?.frames || [];
-  const ytFrame = frames.find((f) => {
-    try {
-      return (
-        f.url &&
-        (f.url.includes('youtube.com/embed') || f.url.includes('youtube-nocookie.com/embed'))
-      );
-    } catch {
-      return false;
-    }
-  });
-
-  if (!ytFrame) {
-    return { applied: false, reason: 'no-yt-frame' };
-  }
-
-  const safeConfig = {
-    enabled: Boolean(eqConfig && eqConfig.enabled),
-    preamp: Number(eqConfig && eqConfig.preamp) || 0,
-    gains: Array.isArray(eqConfig && eqConfig.gains)
-      ? eqConfig.gains.slice(0, 10).map((g) => Math.max(-12, Math.min(12, Number(g) || 0)))
-      : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  };
-
-  const script = `(() => {
+function buildEQScript(safeConfig) {
+  return `(() => {
     const cfg = ${JSON.stringify(safeConfig)};
     const FREQS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
     const video = document.querySelector('video');
@@ -1096,11 +1593,56 @@ ipcMain.handle('eq:apply', async (_event, eqConfig) => {
       return { applied: false, reason: String(err && err.message || err) };
     }
   })()`;
+}
 
+async function applyEQToWebContents(wc, safeConfig) {
+  if (!wc || wc.isDestroyed()) return { applied: false, reason: 'no-target' };
   try {
-    return await ytFrame.executeJavaScript(script, true);
+    return await wc.executeJavaScript(buildEQScript(safeConfig), true);
   } catch (err) {
     return { applied: false, reason: err.message };
+  }
+}
+
+ipcMain.handle('eq:apply', async (_event, eqConfig) => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return { applied: false, reason: 'no-window' };
+  }
+
+  const safeConfig = {
+    enabled: Boolean(eqConfig && eqConfig.enabled),
+    preamp: Number(eqConfig && eqConfig.preamp) || 0,
+    gains: Array.isArray(eqConfig && eqConfig.gains)
+      ? eqConfig.gains.slice(0, 10).map((g) => Math.max(-12, Math.min(12, Number(g) || 0)))
+      : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  lastEqConfig = safeConfig;
+
+  let webResult = null;
+  if (ytmWebView && !ytmWebView.webContents.isDestroyed()) {
+    webResult = await applyEQToWebContents(ytmWebView.webContents, safeConfig);
+  }
+
+  const frames = mainWindow.webContents.mainFrame?.frames || [];
+  const ytFrame = frames.find((f) => {
+    try {
+      return (
+        f.url &&
+        (f.url.includes('youtube.com/embed') || f.url.includes('youtube-nocookie.com/embed'))
+      );
+    } catch {
+      return false;
+    }
+  });
+
+  if (!ytFrame) {
+    return webResult || { applied: false, reason: 'no-yt-frame' };
+  }
+
+  try {
+    return await ytFrame.executeJavaScript(buildEQScript(safeConfig), true);
+  } catch (err) {
+    return webResult || { applied: false, reason: err.message };
   }
 });
 
@@ -1157,16 +1699,18 @@ ipcMain.handle('shell:openExternal', (_event, url) => {
   return false;
 });
 
-app.whenReady().then(async () => {
-  await createWindow();
-  registerMediaShortcuts();
+if (gotSingleInstanceLock) {
+  app.whenReady().then(async () => {
+    await createWindow();
+    registerMediaShortcuts();
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+      }
+    });
   });
-});
+}
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();

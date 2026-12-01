@@ -36,6 +36,23 @@ contextBridge.exposeInMainWorld('ytMusicAPI', {
   // Unified full-audio track resolver (Spotify / Apple Music / SoundCloud)
   resolveTrack: (track) => ipcRenderer.invoke('track:resolve', track),
 
+  // Embedded official YouTube Music Web App (zero-setup Google sign-in)
+  ytmWebShow: (bounds, opts) => ipcRenderer.invoke('ytmWeb:show', bounds, opts),
+  ytmWebSetBounds: (bounds) => ipcRenderer.invoke('ytmWeb:setBounds', bounds),
+  ytmWebHide: () => ipcRenderer.invoke('ytmWeb:hide'),
+  ytmWebClose: () => ipcRenderer.invoke('ytmWeb:close'),
+  ytmWebSetMuted: (muted) => ipcRenderer.invoke('ytmWeb:setMuted', muted),
+  ytmWebPause: () => ipcRenderer.invoke('ytmWeb:pause'),
+  ytmWebControl: (cmd) => ipcRenderer.invoke('ytmWeb:control', cmd),
+  ytmWebNav: (action) => ipcRenderer.invoke('ytmWeb:nav', action),
+  ytmWebSignOut: () => ipcRenderer.invoke('ytmWeb:signOut'),
+  ytmWebGetState: () => ipcRenderer.invoke('ytmWeb:getState'),
+  onYtmWebState: (callback) => {
+    const handler = (_event, st) => callback(st);
+    ipcRenderer.on('ytmWeb:state', handler);
+    return () => ipcRenderer.removeListener('ytmWeb:state', handler);
+  },
+
   applyEQ: (eqConfig) => ipcRenderer.invoke('eq:apply', eqConfig),
   setVolume: (volume) => ipcRenderer.invoke('audio:setVolume', volume),
   getAppInfo: () => ipcRenderer.invoke('app:info'),

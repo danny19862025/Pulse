@@ -1,4 +1,5 @@
 const yts = require('yt-search');
+const { CHROME_UA } = require('./userAgent');
 
 const YTM_BASE = 'https://music.youtube.com/youtubei/v1';
 const YTM_CONTEXT = {
@@ -12,8 +13,7 @@ const YTM_CONTEXT = {
 
 const YTM_HEADERS = {
   'Content-Type': 'application/json',
-  'User-Agent':
-    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+  'User-Agent': CHROME_UA,
   Origin: 'https://music.youtube.com',
   Referer: 'https://music.youtube.com/',
 };

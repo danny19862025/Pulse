@@ -3,14 +3,71 @@
   "productName": "Pulse",
   "version": "1.1.0",
   "description": "Pulse — Multi-platform desktop music player for YouTube Music, Spotify, Apple Music, and SoundCloud",
+  "author": "Danny Rudd",
   "main": "src/main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "pack:win": "electron-builder --win --dir",
+    "build:win": "electron-builder --win",
+    "build:win:installer": "electron-builder --win nsis",
+    "build:win:portable": "electron-builder --win portable",
+    "tauri": "tauri",
+    "build:win:tauri": "scripts\\with-vs2022.cmd node_modules\\.bin\\tauri.cmd build"
   },
   "dependencies": {
     "yt-search": "^2.12.1"
   },
   "devDependencies": {
-    "electron": "^35.0.0"
+    "@tauri-apps/cli": "^2",
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.25.0"
+  },
+  "build": {
+    "appId": "com.dannyrudd.pulse",
+    "productName": "Pulse",
+    "afterPack": "scripts/afterPack.js",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/pulse.ico",
+      "assets/pulse.png",
+      "assets/pulse.svg",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/pulse.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "Pulse-Setup-${version}.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Pulse",
+      "installerIcon": "assets/pulse.ico",
+      "uninstallerIcon": "assets/pulse.ico",
+      "installerHeaderIcon": "assets/pulse.ico"
+    },
+    "portable": {
+      "artifactName": "Pulse-Portable-${version}.exe"
+    }
   }
 }

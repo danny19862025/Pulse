@@ -39,6 +39,15 @@ const state = {
   panelOpen: true,
   failedAlternativeAttempts: new Set(),
   account: { signedIn: false, clientId: '', redirectUri: 'http://127.0.0.1:43821/google-callback' },
+  ytmWeb: {
+    open: false,
+    visible: false,
+    playing: false,
+    muted: false,
+    signedIn: false,
+    canGoBack: false,
+    canGoForward: false,
+  },
   userPlaylists: [],
   savedYtCollections: [],
   activePlaylist: null,
@@ -173,6 +182,21 @@ const els = {
   aboutFolderBtn: document.getElementById('about-folder-btn'),
   barEqBtn: document.getElementById('bar-eq-btn'),
   trackList: document.getElementById('track-list'),
+  contentArea: document.getElementById('content-area'),
+  viewHeader: document.getElementById('view-header'),
+  ytmWebSection: document.getElementById('ytm-web-section'),
+  ytmWebHost: document.getElementById('ytm-web-host'),
+  ytmWebDot: document.getElementById('ytm-web-dot'),
+  ytmWebStatusDot: document.getElementById('ytm-web-status-dot'),
+  ytmWebStatusText: document.getElementById('ytm-web-status-text'),
+  ytmWebBack: document.getElementById('ytm-web-back'),
+  ytmWebForward: document.getElementById('ytm-web-forward'),
+  ytmWebReload: document.getElementById('ytm-web-reload'),
+  ytmWebHome: document.getElementById('ytm-web-home'),
+  ytmWebSignin: document.getElementById('ytm-web-signin'),
+  ytmWebMute: document.getElementById('ytm-web-mute'),
+  ytmWebStop: document.getElementById('ytm-web-stop'),
+  ytmWebSignout: document.getElementById('ytm-web-signout'),
   accountGuest: document.getElementById('account-guest'),
   accountUser: document.getElementById('account-user'),
   accountAvatar: document.getElementById('account-avatar'),
@@ -535,6 +559,10 @@ function addToQueue(track) {
 }
 
 async function loadAndPlayTrack(track, opts = {}) {
+  // Pause embedded YouTube Music Web if active so two sources never overlap
+  if (state.ytmWeb && (state.ytmWeb.open || state.ytmWeb.playing) && window.ytMusicAPI.ytmWebPause) {
+    window.ytMusicAPI.ytmWebPause().catch(() => {});
+  }
   const seq = ++loadSequenceId;
   if (!opts.keepAttempts) {
     state.failedAlternativeAttempts.clear();
@@ -756,6 +784,9 @@ function updatePlayButtons() {
     els.iconPause.classList.add('hidden');
     els.iconSpinner.classList.add('hidden');
   }
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.playbackState = state.isPlaying ? 'playing' : 'paused';
+  }
 }
 
 function updateMediaSession() {
@@ -780,6 +811,7 @@ async function performSearch(query, { autoPlayFirst = false } = {}) {
 
   state.view = 'discover';
   state.lastQuery = q;
+  hideYtmWebView();
   els.searchInput.value = q;
   els.searchClear.classList.remove('hidden');
   updateNavActive();
@@ -913,12 +945,110 @@ function renderAccountUI() {
 }
 
 function openSignInPage() {
-  state.activePlaylist = null;
-  if (state.platform !== 'ytmusic') {
-    selectPlatform('ytmusic', 'playlists');
-  } else {
-    switchView('playlists');
+  openYtmWebView({ openSignIn: !(state.ytmWeb && state.ytmWeb.signedIn) });
+}
+
+/* ==================== Embedded YouTube Music Web App ==================== */
+let ytmWebResizeFrame = 0;
+
+function getYtmWebHostRect() {
+  if (!els.ytmWebHost) return null;
+  const r = els.ytmWebHost.getBoundingClientRect();
+  if (r.width < 10 || r.height < 10) return null;
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+}
+
+function syncYtmWebBounds() {
+  cancelAnimationFrame(ytmWebResizeFrame);
+  ytmWebResizeFrame = requestAnimationFrame(() => {
+    if (
+      state.platform === 'ytmusic' &&
+      state.view === 'ytm-web' &&
+      state.ytmWeb &&
+      state.ytmWeb.open &&
+      window.ytMusicAPI.ytmWebSetBounds
+    ) {
+      const rect = getYtmWebHostRect();
+      if (rect) {
+        window.ytMusicAPI.ytmWebSetBounds(rect).catch(() => {});
+      }
+    }
+  });
+}
+
+function hideYtmWebView() {
+  if (els.contentArea) els.contentArea.classList.remove('ytm-web-active');
+  if (els.viewHeader) els.viewHeader.classList.remove('hidden');
+  if (els.ytmWebSection) els.ytmWebSection.classList.add('hidden');
+  if (state.ytmWeb && state.ytmWeb.visible && window.ytMusicAPI.ytmWebHide) {
+    window.ytMusicAPI.ytmWebHide().catch(() => {});
   }
+}
+
+function renderYtmWebToolbar() {
+  const st = state.ytmWeb || {};
+  if (els.ytmWebDot) {
+    els.ytmWebDot.classList.toggle('hidden', !st.open);
+  }
+  if (els.ytmWebStatusDot) {
+    els.ytmWebStatusDot.classList.toggle('live', Boolean(st.playing && !st.muted));
+    els.ytmWebStatusDot.classList.toggle('signed-in', Boolean(st.signedIn && (!st.playing || st.muted)));
+  }
+  if (els.ytmWebStatusText) {
+    if (st.playing && st.muted) els.ytmWebStatusText.textContent = 'Playing · Muted';
+    else if (st.playing) els.ytmWebStatusText.textContent = st.signedIn ? 'Signed in · Playing' : 'Playing';
+    else if (st.signedIn) els.ytmWebStatusText.textContent = 'Signed in · Full library & Premium';
+    else els.ytmWebStatusText.textContent = 'Sign in with Google · No setup required';
+  }
+  if (els.ytmWebBack) els.ytmWebBack.disabled = !st.canGoBack;
+  if (els.ytmWebForward) els.ytmWebForward.disabled = !st.canGoForward;
+  if (els.ytmWebMute) els.ytmWebMute.textContent = st.muted ? 'Unmute' : 'Mute';
+  if (els.ytmWebSignin) els.ytmWebSignin.classList.toggle('hidden', Boolean(st.signedIn));
+  if (els.ytmWebSignout) els.ytmWebSignout.classList.toggle('hidden', !st.signedIn);
+}
+
+function showYtmWebView({ openSignIn = false } = {}) {
+  els.welcomeSection.classList.add('hidden');
+  els.playlistGrid.classList.add('hidden');
+  els.spotifySection.classList.add('hidden');
+  els.appleSection.classList.add('hidden');
+  els.scSection.classList.add('hidden');
+  els.settingsSection.classList.add('hidden');
+  els.trackList.innerHTML = '';
+  hideBanner();
+
+  if (els.viewHeader) els.viewHeader.classList.add('hidden');
+  if (els.contentArea) els.contentArea.classList.add('ytm-web-active');
+  if (els.ytmWebSection) els.ytmWebSection.classList.remove('hidden');
+  renderYtmWebToolbar();
+
+  requestAnimationFrame(() => {
+    const rect = getYtmWebHostRect();
+    if (rect && window.ytMusicAPI.ytmWebShow) {
+      window.ytMusicAPI
+        .ytmWebShow(rect, { openSignIn })
+        .then((st) => {
+          if (st) {
+            state.ytmWeb = { ...state.ytmWeb, ...st };
+            renderYtmWebToolbar();
+          }
+        })
+        .catch(() => {});
+    }
+  });
+}
+
+function openYtmWebView({ openSignIn = false } = {}) {
+  if (state.platform !== 'ytmusic') {
+    selectPlatform('ytmusic', 'ytm-web');
+    if (openSignIn) {
+      showYtmWebView({ openSignIn: true });
+    }
+    return;
+  }
+  state.view = 'ytm-web';
+  updateNavActive();
+  showYtmWebView({ openSignIn });
 }
 
 async function handleConnectChannel(handleInput, statusEl, submitBtn) {
@@ -1146,8 +1276,17 @@ async function loadUserPlaylistsView(forceRefresh = false) {
         : '';
 
     els.trackList.innerHTML = `
+      <div class="ytm-web-hero-card">
+        <div class="spotify-card-title">Sign in to YouTube Music <span class="optional-tag">Recommended · No Setup</span></div>
+        <div class="spotify-card-sub">Open the official YouTube Music app directly inside Pulse and sign in with your Google account — access your private playlists, Liked Music, mixes, and YouTube Premium with zero Google Cloud setup.</div>
+        <div class="ytm-web-hero-actions">
+          <button type="button" class="search-submit" id="open-ytm-web-signin-btn">Sign in to YouTube Music</button>
+          <button type="button" class="secondary-btn" id="open-ytm-web-browse-btn">Open YT Music Web</button>
+        </div>
+      </div>
+
       <div class="yt-import-card">
-        <div class="spotify-card-title">Quick Connect with YouTube @handle <span class="optional-tag">No Setup</span></div>
+        <div class="spotify-card-title">Quick Connect with YouTube @handle <span class="optional-tag">Public Playlists</span></div>
         <div class="spotify-card-sub">Enter your YouTube @handle or channel URL to sign in instantly and load your public playlists (no Google Cloud setup needed).</div>
         <form class="spotify-import-form" id="yt-channel-form">
           <input
@@ -1219,6 +1358,14 @@ async function loadUserPlaylistsView(forceRefresh = false) {
         </form>
       </div>
     `;
+
+    document.getElementById('open-ytm-web-signin-btn').addEventListener('click', () => {
+      openYtmWebView({ openSignIn: true });
+    });
+
+    document.getElementById('open-ytm-web-browse-btn').addEventListener('click', () => {
+      openYtmWebView({ openSignIn: false });
+    });
 
     document.getElementById('yt-channel-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1296,6 +1443,52 @@ async function loadUserPlaylistsView(forceRefresh = false) {
         });
       });
     }
+    return;
+  }
+
+  if (state.account.mode === 'web') {
+    els.playlistGrid.classList.add('hidden');
+    els.viewTitle.textContent = 'YouTube Music Library';
+    els.viewSubtitle.textContent = 'Signed in via YouTube Music Web — your full library, Liked Music & private playlists are ready.';
+    els.viewActions.innerHTML = `<button class="search-submit" id="open-ytm-web-from-pl">Open YouTube Music</button>`;
+    document.getElementById('open-ytm-web-from-pl').addEventListener('click', () => {
+      openYtmWebView({ openSignIn: false });
+    });
+    els.trackList.innerHTML = `
+      <div class="ytm-web-hero-card">
+        <div class="spotify-card-title">Signed in to YouTube Music</div>
+        <div class="spotify-card-sub">Open the embedded YouTube Music tab to browse your private playlists, Liked Music, Supermixes, and uploads with Pulse's 10-band EQ.</div>
+        <div class="ytm-web-hero-actions">
+          <button type="button" class="search-submit" id="ytm-web-library-open-btn">Open Your YouTube Music Library</button>
+          <button type="button" class="secondary-btn" id="ytm-web-signout-inline-btn">Sign Out</button>
+        </div>
+      </div>
+      <div class="yt-import-card">
+        <div class="spotify-card-title">Import Public YouTube Playlist URL</div>
+        <div class="spotify-card-sub">Or paste any public playlist URL (?list=...) to play it in Pulse's native track list.</div>
+        <form class="spotify-import-form" id="yt-import-form-signed">
+          <input
+            type="text"
+            id="yt-import-input-signed"
+            class="spotify-text-input yt-input"
+            placeholder="https://music.youtube.com/playlist?list=..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" class="secondary-btn">Import &amp; Load</button>
+        </form>
+      </div>
+    `;
+    document.getElementById('ytm-web-library-open-btn').addEventListener('click', () => {
+      openYtmWebView({ openSignIn: false });
+    });
+    document.getElementById('ytm-web-signout-inline-btn').addEventListener('click', () => {
+      handleSignOut();
+    });
+    document.getElementById('yt-import-form-signed').addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleYtPublicPlaylistImport(document.getElementById('yt-import-input-signed').value);
+    });
     return;
   }
 
@@ -1431,6 +1624,7 @@ function renderOpenedPlaylist() {
 
 /* ==================== Platform Picker & Workspace Switching ==================== */
 function showPlatformHome() {
+  hideYtmWebView();
   state.platform = null;
   els.platformHome.classList.remove('hidden');
   updateHomeStatusPills();
@@ -2396,6 +2590,12 @@ function renderCurrentView() {
   els.scSection.classList.add('hidden');
   els.settingsSection.classList.add('hidden');
 
+  if (state.view === 'ytm-web') {
+    showYtmWebView({ openSignIn: false });
+    return;
+  }
+  hideYtmWebView();
+
   if (state.view === 'spotify') {
     loadSpotifyView(false);
     return;
@@ -2994,7 +3194,49 @@ function bindEvents() {
     state.panelOpen = !state.panelOpen;
     els.rightPanel.classList.toggle('collapsed', !state.panelOpen);
     els.togglePanelBtn.classList.toggle('active', state.panelOpen);
+    syncYtmWebBounds();
+    setTimeout(syncYtmWebBounds, 260);
   });
+
+  // Embedded YouTube Music Web controls & layout sync
+  if (els.ytmWebBack) {
+    els.ytmWebBack.addEventListener('click', () => window.ytMusicAPI.ytmWebNav('back'));
+  }
+  if (els.ytmWebForward) {
+    els.ytmWebForward.addEventListener('click', () => window.ytMusicAPI.ytmWebNav('forward'));
+  }
+  if (els.ytmWebReload) {
+    els.ytmWebReload.addEventListener('click', () => window.ytMusicAPI.ytmWebNav('reload'));
+  }
+  if (els.ytmWebHome) {
+    els.ytmWebHome.addEventListener('click', () => window.ytMusicAPI.ytmWebNav('home'));
+  }
+  if (els.ytmWebSignin) {
+    els.ytmWebSignin.addEventListener('click', () => window.ytMusicAPI.ytmWebNav('signin'));
+  }
+  if (els.ytmWebMute) {
+    els.ytmWebMute.addEventListener('click', () => {
+      window.ytMusicAPI.ytmWebSetMuted(!state.ytmWeb.muted);
+    });
+  }
+  if (els.ytmWebStop) {
+    els.ytmWebStop.addEventListener('click', async () => {
+      await window.ytMusicAPI.ytmWebClose();
+      switchView('discover');
+      showToast('Stopped YouTube Music Web');
+    });
+  }
+  if (els.ytmWebSignout) {
+    els.ytmWebSignout.addEventListener('click', async () => {
+      await window.ytMusicAPI.ytmWebSignOut();
+      showToast('Signed out of YouTube Music');
+    });
+  }
+  if (els.ytmWebHost && typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => syncYtmWebBounds());
+    ro.observe(els.ytmWebHost);
+  }
+  window.addEventListener('resize', syncYtmWebBounds);
 
   // Volume & Mute
   const onVolumeSliderChange = () => {
@@ -3117,22 +3359,50 @@ function bindEvents() {
 
   // Hardware Media Keys from Electron main process
   window.ytMusicAPI.onMediaCommand((cmd) => {
+    if (
+      state.ytmWeb &&
+      state.ytmWeb.open &&
+      (state.ytmWeb.playing || state.view === 'ytm-web') &&
+      !state.isPlaying &&
+      window.ytMusicAPI.ytmWebControl
+    ) {
+      window.ytMusicAPI.ytmWebControl(cmd).catch(() => {});
+      return;
+    }
     if (cmd === 'toggle') togglePlayPause();
     else if (cmd === 'next') playNext(false);
     else if (cmd === 'prev') playPrev();
   });
 
-  // Live Google OAuth completion event from main process
+  // Live YouTube Music Web state & audio exclusivity
+  if (window.ytMusicAPI.onYtmWebState) {
+    window.ytMusicAPI.onYtmWebState((st) => {
+      if (!st) return;
+      const wasPlaying = Boolean(state.ytmWeb && state.ytmWeb.playing);
+      state.ytmWeb = { ...state.ytmWeb, ...st };
+      renderYtmWebToolbar();
+      if (st.playing && !st.muted && !wasPlaying && state.isPlaying && ytReady && ytPlayer) {
+        try {
+          ytPlayer.pauseVideo();
+        } catch {
+          // ignore
+        }
+      }
+    });
+  }
+
+  // Live Google OAuth / Web sign-in completion event from main process
   if (window.ytMusicAPI.onAuthUpdated) {
     window.ytMusicAPI.onAuthUpdated((info) => {
-      if (info && info.signedIn) {
-        state.account = { ...state.account, ...info };
-        state.userPlaylists = [];
-        state.activePlaylist = null;
-        renderAccountUI();
-        if (state.view === 'playlists') {
-          loadUserPlaylistsView(true);
-        }
+      if (!info) return;
+      state.account = { ...state.account, ...info };
+      state.userPlaylists = [];
+      state.activePlaylist = null;
+      renderAccountUI();
+      if (info.signedIn && state.view === 'playlists') {
+        loadUserPlaylistsView(true);
+      } else if (!info.signedIn && state.view === 'playlists') {
+        loadUserPlaylistsView(false);
       }
     });
   }
@@ -3241,7 +3511,16 @@ async function init() {
     .getAppInfo()
     .then((info) => {
       if (info && els.aboutVersionLine) {
-        els.aboutVersionLine.textContent = `Version ${info.version} · Electron ${info.electron} · ${info.arch}`;
+        const osName =
+          info.platform === 'win32'
+            ? 'Windows'
+            : info.platform === 'darwin'
+              ? 'macOS'
+              : info.platform === 'linux'
+                ? 'Linux'
+                : info.platform || '';
+        const platformLabel = osName ? `${osName} (${info.arch})` : info.arch;
+        els.aboutVersionLine.textContent = `Version ${info.version} · Electron ${info.electron} · ${platformLabel}`;
       }
     })
     .catch(() => {});
@@ -3256,6 +3535,18 @@ async function init() {
       }
     })
     .catch(() => {});
+
+  if (window.ytMusicAPI.ytmWebGetState) {
+    window.ytMusicAPI
+      .ytmWebGetState()
+      .then((st) => {
+        if (st) {
+          state.ytmWeb = { ...state.ytmWeb, ...st };
+          renderYtmWebToolbar();
+        }
+      })
+      .catch(() => {});
+  }
 
   window.ytMusicAPI
     .spotifyStatus()

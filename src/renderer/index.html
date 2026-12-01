@@ -218,6 +218,16 @@
             <span>YT Playlists</span>
           </button>
 
+          <button class="nav-item" data-view="ytm-web" id="nav-ytm-web" title="Official YouTube Music web app (sign in with your Google account — no setup)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+              <circle cx="12" cy="12" r="10" fill="#ff0033" />
+              <circle cx="12" cy="12" r="6.4" stroke="#fff" stroke-width="1.2" stroke-opacity="0.9" />
+              <polygon points="10,8.8 15.6,12 10,15.2" fill="#fff" />
+            </svg>
+            <span>YT Music Web</span>
+            <span class="ytm-web-dot hidden" id="ytm-web-dot" title="YouTube Music Web Active"></span>
+          </button>
+
           <button class="nav-item" data-view="spotify" id="nav-spotify">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" class="spotify-nav-icon">
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.58 14.42c-.18.3-.56.39-.86.21-2.36-1.44-5.32-1.77-8.82-.97-.34.08-.67-.13-.75-.47-.08-.34.13-.67.47-.75 3.83-.87 7.11-.5 9.75 1.12.3.18.39.56.21.86zm1.22-2.72c-.23.37-.71.49-1.08.26-2.7-1.66-6.81-2.14-10-1.17-.42.13-.86-.11-.99-.53-.13-.42.11-.86.53-.99 3.65-1.11 8.19-.57 11.28 1.34.37.23.49.71.26 1.09zm.11-2.83c-3.23-1.92-8.57-2.1-11.66-1.16-.5.15-1.02-.13-1.17-.62-.15-.5.13-1.02.62-1.17 3.55-1.08 9.45-.87 13.17 1.34.45.27.59.85.33 1.29-.27.45-.85.59-1.29.32z" />
@@ -395,6 +405,33 @@
 
           <!-- Playlists Grid (visible on YT Playlists view) -->
           <section id="playlist-grid" class="playlist-grid hidden" aria-label="YouTube Music playlists"></section>
+
+          <!-- Embedded Official YouTube Music Web App -->
+          <section id="ytm-web-section" class="ytm-web-section hidden" aria-label="YouTube Music Web App">
+            <div class="ytm-web-bar">
+              <div class="ytm-web-bar-left">
+                <span class="ytm-web-status-dot" id="ytm-web-status-dot"></span>
+                <span class="ytm-web-bar-title">YouTube Music</span>
+                <span class="ytm-web-status-text" id="ytm-web-status-text">Official Web App</span>
+              </div>
+              <div class="ytm-web-bar-actions">
+                <button class="secondary-btn small-btn ytm-web-icon-btn" id="ytm-web-back" title="Back" aria-label="Back">←</button>
+                <button class="secondary-btn small-btn ytm-web-icon-btn" id="ytm-web-forward" title="Forward" aria-label="Forward">→</button>
+                <button class="secondary-btn small-btn ytm-web-icon-btn" id="ytm-web-reload" title="Reload" aria-label="Reload">↻</button>
+                <button class="secondary-btn small-btn" id="ytm-web-home" title="YouTube Music Home">Home</button>
+                <button class="search-submit small-btn" id="ytm-web-signin" title="Sign in with your Google account">Sign in</button>
+                <button class="secondary-btn small-btn" id="ytm-web-mute" title="Mute or unmute YouTube Music Web">Mute</button>
+                <button class="secondary-btn small-btn" id="ytm-web-stop" title="Stop playback and close YouTube Music Web">Stop</button>
+                <button class="secondary-btn small-btn danger-btn hidden" id="ytm-web-signout" title="Sign out of YouTube Music">Sign out</button>
+              </div>
+            </div>
+            <div class="ytm-web-host" id="ytm-web-host">
+              <div class="ytm-web-placeholder">
+                <span class="spinner"></span>
+                <span>Loading YouTube Music...</span>
+              </div>
+            </div>
+          </section>
 
           <!-- Spotify Hub Section -->
           <section id="spotify-section" class="spotify-section hidden" aria-label="Spotify Integration">
@@ -974,6 +1011,7 @@
     <!-- Toast Notifications -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
+    <script src="tauriBridge.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
