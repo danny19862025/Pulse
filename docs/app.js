@@ -23,13 +23,13 @@
       artist: 'Pulse API Mode · 10-Band DSP Active',
     },
     'yt-web': {
-      badge: 'Full Web + Live EQ',
+      badge: 'Full Web + Embedded Sign-In',
       title: 'YouTube Music · Web Mode',
-      desc: 'Use the complete YouTube Music web experience right inside Pulse with live 10-band EQ, or launch a real Chrome app window whenever signing in with Google.',
+      desc: 'Use the complete YouTube Music web experience right inside Pulse with live 10-band EQ — featuring direct embedded Google sign-in on Windows (Tauri 2 WebView2) and real Chrome app window sign-in on Linux.',
       highlights: [
-        'Full YouTube Music web interface wired through Pulse EQ',
-        'Launches a real Chrome app window for Google sign-in',
-        'One-click route to Pulse API Mode for in-app sign-in',
+        'Direct embedded Google sign-in on Windows (saved between launches)',
+        'Full YouTube Music library, Liked Music & Premium wired through Pulse EQ',
+        'Keeps playing in the background when switching tabs or workspaces',
       ],
       track: 'Neon Horizon (YouTube Music Web)',
       artist: 'YouTube Music Web · Live EQ Engaged',
@@ -161,6 +161,14 @@
       volVal.textContent = `${vol.value}%`;
     });
   }
+
+  document.querySelectorAll('.install-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const os = tab.dataset.os;
+      document.querySelectorAll('.install-tab').forEach((t) => t.classList.toggle('active', t === tab));
+      document.querySelectorAll('.install-panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${os}`));
+    });
+  });
 
   document.querySelectorAll('.copy-btn').forEach((btn) => {
     btn.addEventListener('click', () => {

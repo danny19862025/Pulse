@@ -2,12 +2,13 @@
 
 **Website & Interactive EQ Showcase:** [danny19862025.github.io/Pulse](https://danny19862025.github.io/Pulse/)
 
-A fast, standalone Electron desktop music player for **YouTube Music**, **Spotify**, **Apple Music**, and **SoundCloud** in dedicated, conflict-free workspaces with a unified player, **dual YouTube Music modes**, and a **live 10-band Web Audio equalizer**.
+A fast, standalone desktop music player for **Windows** (native Tauri 2 + WebView2) and **Linux** (Electron) supporting **YouTube Music**, **Spotify**, **Apple Music**, and **SoundCloud** in dedicated, conflict-free workspaces with a unified player, **dual YouTube Music modes**, and a **live 10-band Web Audio equalizer**.
 
 ---
 
 ## What’s New in v1.1.0
 
+- **Native Windows Edition (`v1.1.0-windows`)**: Lightweight Tauri 2 + WebView2 shell (~27 MB NSIS installer, no Admin rights required) with direct embedded Google sign-in for YouTube Music that persists between launches and keeps playing in the background.
 - **Dual YouTube Music Modes**:
   1. **Pulse API Mode *(Default for in-app sign-in)*** — fast native search, live 10-band EQ, zero-setup YouTube `@handle` channel connect, Guest YouTube playlist import, and hardened official system browser Google OAuth 2.0 (with Client Secret validation and awaited token exchange).
   2. **YouTube Music Web Mode** — browse the full YouTube Music web experience with Pulse’s live 10-band EQ, and launch a real Chrome app window whenever signing in with Google (or route sign-in straight to Pulse API Mode).
@@ -32,6 +33,23 @@ A fast, standalone Electron desktop music player for **YouTube Music**, **Spotif
   - `Shift+N` / `Shift+P` — Next / Previous track
   - `M` — Mute / Unmute
   - Hardware media keys (`MediaPlayPause`, `MediaNextTrack`, `MediaPreviousTrack`)
+
+## Running & Installing on Windows
+
+### Quick Install (Recommended)
+👉 **[Download Pulse_1.1.0_x64-setup.exe](https://github.com/danny19862025/Pulse/releases/download/v1.1.0-windows/Pulse_1.1.0_x64-setup.exe)** *(Windows 10/11 64-bit · ~27 MB · No Admin required)*
+
+Full step-by-step guide & screenshots: **[INSTALL-WINDOWS.md](https://github.com/danny19862025/Pulse/blob/windows/INSTALL-WINDOWS.md)** · **[v1.1.0-windows Release](https://github.com/danny19862025/Pulse/releases/tag/v1.1.0-windows)**
+
+### Building from Source on Windows (`windows` branch)
+Requires Node.js, Rust, and Visual Studio 2022 C++ Build Tools:
+
+```powershell
+git clone -b windows https://github.com/danny19862025/Pulse.git
+cd Pulse
+npm install
+npm run build:win:tauri
+```
 
 ## Running & Installing on Linux
 
